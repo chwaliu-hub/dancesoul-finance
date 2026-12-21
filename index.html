@@ -2624,7 +2624,7 @@ async function renderRequisition() {
           <label class="form-label">付款方式</label>
           <select class="form-input" id="reqPayMethod" onchange="onReqPayMethodChange()">
             <option value="">現金／其他</option>
-            <option value="企業網銀轉帳">企業網銀轉帳（僅限靈動力公司帳戶）</option>
+            <option value="企業網銀轉帳">企業網銀轉帳（僅限靈動力肢體開發有限公司帳戶）</option>
           </select>
         </div>
         <div id="reqPayeeBox" style="display:none;grid-template-columns:1fr 1fr;gap:12px">
@@ -2793,7 +2793,7 @@ function fillReqAccounts(selected) {
   const netbank = document.getElementById('reqPayMethod').value === '企業網銀轉帳';
   let list = accounts;
   if (netbank) {
-    const f = accounts.filter(a => /靈動力|網銀|公司/.test((a.name||'') + (a.note||'')));
+    const f = accounts.filter(a => /靈動力肢體開發有限公司|靈動力|網銀|公司/.test((a.name||'') + (a.note||'')));
     if (f.length) list = f;
   }
   const cur = selected !== undefined ? selected : accSel.value;
@@ -3056,7 +3056,7 @@ async function printReq(id) {
         ${req.payMethod === '企業網銀轉帳' ? `
         <tr>
           <td style="padding:8px 12px;border:1.5px solid #000;background:#eee;font-weight:600">付款方式</td>
-          <td colspan="3" style="padding:8px 12px;border:1.5px solid #000">企業網銀轉帳（付款帳戶：${req.account||''}）</td>
+          <td colspan="3" style="padding:8px 12px;border:1.5px solid #000">企業網銀轉帳（付款戶名：靈動力肢體開發有限公司　帳戶：${req.account||''}）</td>
         </tr>
         <tr>
           <td style="padding:8px 12px;border:1.5px solid #000;background:#eee;font-weight:600">收款戶名</td>
