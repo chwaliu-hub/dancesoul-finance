@@ -2620,6 +2620,27 @@ async function renderRequisition() {
           <label class="form-label">付款帳戶</label>
           <select class="form-input" id="reqAccount"></select>
         </div>
+        <div class="form-row">
+          <label class="form-label">付款方式</label>
+          <select class="form-input" id="reqPayMethod" onchange="onReqPayMethodChange()">
+            <option value="">現金／其他</option>
+            <option value="企業網銀轉帳">企業網銀轉帳（僅限靈動力公司帳戶）</option>
+          </select>
+        </div>
+        <div id="reqPayeeBox" style="display:none;grid-template-columns:1fr 1fr;gap:12px">
+          <div class="form-row">
+            <label class="form-label">收款戶名</label>
+            <input class="form-input" type="text" id="reqPayeeName">
+          </div>
+          <div class="form-row">
+            <label class="form-label">收款銀行（含分行）</label>
+            <input class="form-input" type="text" id="reqPayeeBank" placeholder="例：國泰世華 仁愛分行">
+          </div>
+          <div class="form-row" style="grid-column:1 / -1">
+            <label class="form-label">收款帳號</label>
+            <input class="form-input" type="text" id="reqPayeeAccount" inputmode="numeric">
+          </div>
+        </div>
 
         <!-- 費用明細 -->
         <div style="margin:16px 0 8px">
@@ -2755,11 +2776,34 @@ function openReqModal(req) {
   document.getElementById('reqApplicant').value = req?.applicant || '';
   document.getElementById('reqAttachment').value = req?.attachment || '';
 
-  const accSel = document.getElementById('reqAccount');
-  accSel.innerHTML = accounts.map(a=>`<option ${a.name===req?.account?'selected':''}>${a.name}</option>`).join('');
+  document.getElementById('reqPayMethod').value = req?.payMethod || '';
+  document.getElementById('reqPayeeName').value = req?.payeeName || '';
+  document.getElementById('reqPayeeBank').value = req?.payeeBank || '';
+  document.getElementById('reqPayeeAccount').value = req?.payeeAccount || '';
+  fillReqAccounts(req?.account);
+  onReqPayMethodChange(true);
 
   renderReqItems();
   document.getElementById('reqModal').classList.add('show');
+}
+
+// 付款帳戶清單：企業網銀轉帳時只列靈動力公司帳戶（名稱或備註含「靈動力」「網銀」「公司」），找不到就列全部
+function fillReqAccounts(selected) {
+  const accSel = document.getElementById('reqAccount');
+  const netbank = document.getElementById('reqPayMethod').value === '企業網銀轉帳';
+  let list = accounts;
+  if (netbank) {
+    const f = accounts.filter(a => /靈動力|網銀|公司/.test((a.name||'') + (a.note||'')));
+    if (f.length) list = f;
+  }
+  const cur = selected !== undefined ? selected : accSel.value;
+  accSel.innerHTML = list.map(a=>`<option ${a.name===cur?'selected':''}>${a.name}</option>`).join('');
+}
+
+function onReqPayMethodChange(keepAccount) {
+  const netbank = document.getElementById('reqPayMethod').value === '企業網銀轉帳';
+  document.getElementById('reqPayeeBox').style.display = netbank ? 'grid' : 'none';
+  if (!keepAccount) fillReqAccounts();
 }
 
 function openEditReq(req) { openReqModal(req); }
@@ -2815,10 +2859,19 @@ async function saveRequisition() {
     description: '',
     items: reqItems,
     attachment: document.getElementById('reqAttachment').value,
-    account: document.getElementById('reqAccount').value
+    account: document.getElementById('reqAccount').value,
+    payMethod: document.getElementById('reqPayMethod').value,
+    payeeName: document.getElementById('reqPayeeName').value.trim(),
+    payeeBank: document.getElementById('reqPayeeBank').value.trim(),
+    payeeAccount: document.getElementById('reqPayeeAccount').value.replace(/\s|-/g,'')
   };
 
   if (!req.date || !req.applicant) { toast('日期、請款人為必填', 'err'); return; }
+  if (req.payMethod === '企業網銀轉帳') {
+    if (!req.payeeName || !req.payeeBank || !req.payeeAccount) { toast('網銀轉帳請填收款戶名、銀行、帳號', 'err'); return; }
+  } else {
+    req.payeeName = req.payeeBank = req.payeeAccount = '';
+  }
   if (reqItems.length === 0) { toast('請新增至少一筆費用明細', 'err'); return; }
 
   const isUpdate = (editingReq && editingReq.id);
@@ -2925,6 +2978,20 @@ function printBlankReq() {
           <td style="padding:10px 12px;border:1.5px solid #000;background:#eee;font-weight:600">附件</td>
           <td style="padding:10px 12px;border:1.5px solid #000"></td>
         </tr>
+        <tr>
+          <td style="padding:10px 12px;border:1.5px solid #000;background:#eee;font-weight:600">付款方式</td>
+          <td colspan="3" style="padding:10px 12px;border:1.5px solid #000">□ 現金　□ 企業網銀轉帳</td>
+        </tr>
+        <tr>
+          <td style="padding:10px 12px;border:1.5px solid #000;background:#eee;font-weight:600">收款戶名</td>
+          <td style="padding:10px 12px;border:1.5px solid #000"></td>
+          <td style="padding:10px 12px;border:1.5px solid #000;background:#eee;font-weight:600">收款銀行</td>
+          <td style="padding:10px 12px;border:1.5px solid #000"></td>
+        </tr>
+        <tr>
+          <td style="padding:10px 12px;border:1.5px solid #000;background:#eee;font-weight:600">收款帳號</td>
+          <td colspan="3" style="padding:10px 12px;border:1.5px solid #000"></td>
+        </tr>
       </table>
 
       <div style="font-weight:600;margin-bottom:8px">費用明細</div>
@@ -2986,7 +3053,21 @@ async function printReq(id) {
           <td style="padding:8px 12px;border:1.5px solid #000;background:#eee;font-weight:600">請款人</td>
           <td style="padding:8px 12px;border:1.5px solid #000">${req.applicant}</td>
         </tr>
-
+        ${req.payMethod === '企業網銀轉帳' ? `
+        <tr>
+          <td style="padding:8px 12px;border:1.5px solid #000;background:#eee;font-weight:600">付款方式</td>
+          <td colspan="3" style="padding:8px 12px;border:1.5px solid #000">企業網銀轉帳（付款帳戶：${req.account||''}）</td>
+        </tr>
+        <tr>
+          <td style="padding:8px 12px;border:1.5px solid #000;background:#eee;font-weight:600">收款戶名</td>
+          <td style="padding:8px 12px;border:1.5px solid #000">${req.payeeName||''}</td>
+          <td style="padding:8px 12px;border:1.5px solid #000;background:#eee;font-weight:600">收款銀行</td>
+          <td style="padding:8px 12px;border:1.5px solid #000">${req.payeeBank||''}</td>
+        </tr>
+        <tr>
+          <td style="padding:8px 12px;border:1.5px solid #000;background:#eee;font-weight:600">收款帳號</td>
+          <td colspan="3" style="padding:8px 12px;border:1.5px solid #000;font-family:monospace;letter-spacing:0.05em">${req.payeeAccount||''}</td>
+        </tr>` : ''}
       </table>
 
       <div style="font-weight:600;margin-bottom:8px">費用明細</div>
