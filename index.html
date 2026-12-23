@@ -631,6 +631,17 @@
   .form-input:focus { outline: none; border-color: var(--accent); }
 
   .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 20px; }
+
+  /* ── LOGIN ── */
+  .login-bg { position: fixed; inset: 0; background: #f4f1ea; display: none; align-items: center; justify-content: center; z-index: 2000; padding: 20px; }
+  .login-bg.show { display: flex; }
+  .login-box { background: #fffdf9; border: 1px solid #e3ddcf; border-radius: 12px; padding: 28px; width: min(400px, 100%); }
+  .login-box h2 { font-size: 22px; margin-bottom: 18px; }
+  .login-box label { font-size: 16px; color: var(--text2); display: block; margin-bottom: 6px; }
+  .login-box input { font-family: var(--font); font-size: 18px; padding: 12px; width: 100%; }
+  .login-box button { width: 100%; font-size: 18px; padding: 12px; justify-content: center; }
+  #loginMsg { color: var(--expense-color); font-size: 16px; min-height: 26px; margin: 10px 0; }
+  @media print { .login-bg { display: none !important; } }
 </style>
 </head>
 <body>
@@ -646,6 +657,7 @@
   <div class="api-status">
     <div class="status-dot" id="statusDot"></div>
     <span id="statusText">未連線</span>
+    <button class="btn" id="logoutBtn" style="display:none;margin-left:10px" onclick="logout()">登出</button>
   </div>
 </div>
 
@@ -666,6 +678,17 @@
 </div>
 
 <div class="main" id="main"></div>
+
+<!-- LOGIN -->
+<div class="login-bg" id="loginBg">
+  <form class="login-box" onsubmit="submitLogin(event)">
+    <h2>請先登入</h2>
+    <label for="loginPassword">密碼</label>
+    <input class="form-input" type="password" id="loginPassword" autocomplete="current-password" required>
+    <div id="loginMsg" role="alert"></div>
+    <button class="btn btn-primary" id="loginBtn" type="submit">登入</button>
+  </form>
+</div>
 
 <!-- TOAST -->
 <div id="toast"></div>
@@ -713,7 +736,7 @@
 // ============================================================
 // CONFIG
 // ============================================================
-const API_URL = 'https://script.google.com/macros/s/AKfycbxLoM7i7RNtOWBmLg2TKskN2stdhMTluYd3ct41GEEIXXnLjJmse6fb9ymfPA7DsvX3/exec';
+const API_URL = 'https://script.google.com/macros/s/AKfycby7Y3rwQK-7oiPUSjUpgMfIOhXe__v2Lt0yDn6PA9RY_r1R8Dj2ilhmnO9R-AOFnZ_r/exec';
 
 const UNIT_NAMES = { STUDIO: '舞蹈教室', CASE: 'CASE（肢體/藝能）', BENSE: '本勢娛樂' };
 const UNIT_ACCENT = { STUDIO: '#5a7a10', CASE: '#1a6a8f', BENSE: '#9c2a5a' };
@@ -737,20 +760,75 @@ window.onload = async () => {
   currentMonth = now.getMonth() + 1;
 
   updateAccent();
-  showPage('home');
+  currentPage = 'home';
 
   if (!API_URL) {
     setStatus('err', '請設定 API_URL');
     return;
   }
-  await loadAll();
+  if (session) await startApp(); else showLogin();
 };
+
+// ============================================================
+// 登入
+// ============================================================
+const SESSION_KEY = 'dancesoul_finance_session';
+let session = sessionStorage.getItem(SESSION_KEY) || '';
+let appStarted = false;
+
+function setSession(value) {
+  session = value;
+  if (value) sessionStorage.setItem(SESSION_KEY, value); else sessionStorage.removeItem(SESSION_KEY);
+}
+
+function showLogin() {
+  setStatus('err', '尚未登入');
+  document.getElementById('logoutBtn').style.display = 'none';
+  document.getElementById('loginBg').classList.add('show');
+  document.getElementById('loginPassword').focus();
+}
+
+async function startApp() {
+  document.getElementById('loginBg').classList.remove('show');
+  document.getElementById('logoutBtn').style.display = '';
+  await loadAll();
+  if (!session) return;
+  // 登入過期後重新登入時，只重新整理純檢視的頁面，避免填到一半的資料消失
+  const viewOnly = ['home', 'ledger', 'pl', 'yearly', 'trend', 'all'].includes(currentPage);
+  if (!appStarted || (viewOnly && !document.querySelector('.modal-overlay.show'))) showPage(currentPage);
+  appStarted = true;
+}
+
+async function submitLogin(e) {
+  e.preventDefault();
+  const input = document.getElementById('loginPassword');
+  const msg = document.getElementById('loginMsg');
+  const btn = document.getElementById('loginBtn');
+  msg.textContent = ''; btn.disabled = true; btn.textContent = '登入中...';
+  try {
+    const res = await send({ action: 'login', password: input.value });
+    if (!res.success) { msg.textContent = res.message || '登入失敗'; return; }
+    input.value = '';
+    setSession(res.session);
+    await startApp();
+  } catch (err) {
+    msg.textContent = '連不上後端，請稍後再試';
+  } finally {
+    btn.disabled = false; btn.textContent = '登入';
+  }
+}
+
+async function logout() {
+  try { await send({ action: 'logout', session }); } catch (e) {}
+  setSession('');
+  location.reload();
+}
 
 async function loadAll() {
   setStatus('', '連線中...');
   try {
     await Promise.all([loadCategories(), loadAccounts()]);
-    setStatus('ok', '已連線');
+    if (session) setStatus('ok', '已登入');
   } catch (e) {
     setStatus('err', '連線失敗');
   }
@@ -769,13 +847,19 @@ async function loadAccounts() {
 // ============================================================
 // API
 // ============================================================
-async function api(body) {
-  if (!API_URL) return { success: false, message: '未設定 API_URL' };
+async function send(body) {
   const res = await fetch(API_URL, {
     method: 'POST',
     body: JSON.stringify(body)
   });
   return res.json();
+}
+
+async function api(body) {
+  if (!API_URL) return { success: false, message: '未設定 API_URL' };
+  const res = await send({ ...body, session });
+  if (res.code === 'AUTH') { setSession(''); showLogin(); }
+  return res;
 }
 
 // ============================================================
