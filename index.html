@@ -632,6 +632,10 @@
     .quick { grid-template-rows: none; gap: 20px; }
     .quick-fields { grid-column: auto; grid-row: auto; }
     .add-cat-row { flex-wrap: wrap; }
+    .card { overflow-wrap: anywhere; }
+    .home-grid .card div { flex-wrap: wrap; }
+    .home-grid input { min-width: 0; }
+    th, td { overflow-wrap: normal; white-space: nowrap; }
     .month-row, .batch-actions { flex-wrap: wrap; }
   }
 </style>
@@ -2110,7 +2114,7 @@ async function loadTrend() {
         <div><span style="font-size:18px;color:var(--text2)">年度合計</span><div style="font-family:var(--mono);font-size:21px;color:${color}">${fmt(total)}</div></div>
         <div><span style="font-size:18px;color:var(--text2)">月平均</span><div style="font-family:var(--mono);font-size:21px;color:var(--text)">${fmt(Math.round(avg))}</div></div>
       </div>
-      <div style="display:flex;align-items:flex-end;gap:8px;height:200px;padding:0 4px">
+      <div class="tbl-wrap"><div style="display:flex;align-items:flex-end;gap:8px;height:250px;min-width:900px;padding:0 4px">
         ${data.map((d,i) => {
           const h = max > 0 ? Math.round((d.amount / max) * 180) : 0;
           return `
@@ -2120,7 +2124,7 @@ async function loadTrend() {
               <div style="font-size:14px;color:var(--text3);white-space:nowrap">${mLabels[i]}</div>
             </div>`;
         }).join('')}
-      </div>
+      </div></div>
     `;
   } catch(e) {
     content.innerHTML = `<div class="empty">載入失敗：${e.message}</div>`;
