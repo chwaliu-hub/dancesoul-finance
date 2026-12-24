@@ -749,6 +749,7 @@ let currentYear, currentMonth;
 let editingRecord = null;
 let ledgerPage = 1;
 const PAGE_SIZE = 30;
+const YEARS = Array.from({ length: new Date().getFullYear() - 2022 }, (_, i) => new Date().getFullYear() - i); // 今年到 2023
 
 // ============================================================
 // INIT
@@ -1771,7 +1772,7 @@ async function renderYearly() {
       <div class="month-row">
         <label>年度</label>
         <select id="yearlyYear" onchange="loadYearly()" style="background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);padding:6px 12px;font-family:var(--mono);font-size:15px">
-          ${[2026,2025,2024,2023].map(y => `<option ${y===currentYear?'selected':''}>${y}</option>`).join('')}
+          ${YEARS.map(y => `<option ${y===currentYear?'selected':''}>${y}</option>`).join('')}
         </select>
       </div>
       <div id="yearlyContent"><div class="loading"><div class="spinner"></div>載入中...</div></div>
@@ -1869,7 +1870,7 @@ async function renderTrend() {
       <div class="month-row">
         <label>年度</label>
         <select id="trendYear" style="background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);padding:6px 12px;font-family:var(--mono);font-size:15px">
-          ${[2026,2025,2024,2023].map(y=>`<option ${y===currentYear?'selected':''}>${y}</option>`).join('')}
+          ${YEARS.map(y=>`<option ${y===currentYear?'selected':''}>${y}</option>`).join('')}
         </select>
         <select id="trendType" onchange="updateTrendCats()" style="background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);padding:6px 12px;font-family:var(--mono);font-size:15px">
           <option value="expense">支出</option>
@@ -2215,7 +2216,7 @@ async function renderRequisition() {
         </div>
         <div class="modal-actions">
           <button class="btn" onclick="closeApproveModal()">取消</button>
-          <button class="btn btn-primary" onclick="confirmApprove()">確認核准付款</button>
+          <button class="btn btn-primary" id="approveBtn" onclick="confirmApprove()">確認核准付款</button>
         </div>
       </div>
     </div>
@@ -2449,12 +2450,20 @@ function closeApproveModal() {
 async function confirmApprove() {
   const payDate = document.getElementById('approveDate').value;
   const account = document.getElementById('approveAccount').value;
-  const res = await api({ action: 'approveRequisition', id: approvingReqId, payDate, account });
-  if (res.success) {
-    toast(`已核准付款，寫入 ${res.recordsAdded} 筆支出`, 'ok');
-    closeApproveModal();
-    loadRequisitions(currentReqFilter);
-  } else toast(res.message, 'err');
+  const btn = document.getElementById('approveBtn');
+  btn.disabled = true;
+  try {
+    const res = await api({ action: 'approveRequisition', id: approvingReqId, payDate, account });
+    if (res.success) {
+      toast(`已核准付款，寫入 ${res.recordsAdded} 筆支出`, 'ok');
+      closeApproveModal();
+      loadRequisitions(currentReqFilter);
+    } else toast(res.message, 'err');
+  } catch (e) {
+    toast('沒有收到回應，請重新整理確認狀態', 'err');
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 // 列印空白請款單範本
