@@ -45,7 +45,9 @@
     background: #fffdf9; border-right: 1px solid var(--border);
     overflow-y: auto; z-index: 100;
   }
-  .logo { font-size: 20px; font-weight: 700; padding: 0 10px; line-height: 1.4; }
+  /* logo 是白字透明底，需要深色底 */
+  .logo { background: #35322c; color: #fff; border-radius: 10px; padding: 16px 14px 10px; font-size: 18px; font-weight: 500; text-align: center; }
+  .logo img { display: block; width: 100%; margin-bottom: 8px; }
   .unit-tabs, .nav { display: flex; flex-direction: column; gap: 4px; }
   .unit-tabs { padding-bottom: 18px; border-bottom: 1px solid var(--border); }
   .unit-tab, .nav-btn {
@@ -615,6 +617,7 @@
   .login-bg { position: fixed; inset: 0; background: #f4f1ea; display: none; align-items: center; justify-content: center; z-index: 2000; padding: 20px; }
   .login-bg.show { display: flex; }
   .login-box { background: #fffdf9; border: 1px solid #e3ddcf; border-radius: 12px; padding: 28px; width: min(400px, 100%); }
+  .login-box .logo { margin-bottom: 20px; }
   .login-box h2 { font-size: 22px; margin-bottom: 18px; }
   .login-box label { font-size: 16px; color: var(--text2); display: block; margin-bottom: 6px; }
   .login-box input { font-family: var(--font); font-size: 18px; padding: 12px; width: 100%; }
@@ -655,7 +658,7 @@
 
 <!-- 左側直欄 -->
 <div class="sidebar">
-  <div class="logo">DanceSoul<br>財務系統</div>
+  <div class="logo"><img src="logo.png" alt="Dance Soul">財務系統</div>
   <div class="unit-tabs">
     <button class="unit-tab active" data-unit="STUDIO" onclick="switchUnit('STUDIO')">舞蹈教室</button>
     <button class="unit-tab" data-unit="CASE" onclick="switchUnit('CASE')">CASE</button>
@@ -669,7 +672,6 @@
     <button class="nav-btn" data-page="yearly" onclick="showPage('yearly')">年度報表</button>
     <button class="nav-btn" data-page="trend" onclick="showPage('trend')">趨勢圖</button>
     <button class="nav-btn" data-page="requisition" onclick="showPage('requisition')">請款單</button>
-    <button class="nav-btn" data-page="receivables" onclick="showPage('receivables')">應收應付</button>
     <button class="nav-btn" data-page="all" onclick="showPage('all')">總覽</button>
     <button class="nav-btn" data-page="accounts" onclick="showPage('accounts')">帳戶</button>
     <button class="nav-btn" data-page="settings" onclick="showPage('settings')">設定</button>
@@ -686,6 +688,7 @@
 <!-- LOGIN -->
 <div class="login-bg" id="loginBg">
   <form class="login-box" onsubmit="submitLogin(event)">
+    <div class="logo"><img src="logo.png" alt="Dance Soul">財務系統</div>
     <h2>請先登入</h2>
     <label for="loginPassword">密碼</label>
     <input class="form-input" type="password" id="loginPassword" autocomplete="current-password" required>
@@ -936,7 +939,6 @@ function renderPage() {
     case 'yearly':      renderYearly(); break;
     case 'trend':       renderTrend(); break;
     case 'requisition': renderRequisition(); break;
-    case 'receivables': renderReceivables(); break;
     case 'all':         renderAll(); break;
     case 'accounts':    renderAccounts(); break;
     case 'settings':    renderSettings(); break;
@@ -1806,10 +1808,7 @@ async function loadHomeAlerts() {
   const content = document.getElementById('homeAlerts');
   if (!content) return;
   try {
-    const [reqRes, recRes] = await Promise.all([
-      api({ action: 'getRequisitions', unit: '', status: '待核准' }),
-      api({ action: 'getReceivables', unit: '' })
-    ]);
+    const reqRes = await api({ action: 'getRequisitions', unit: '', status: '待核准' });
 
     const alerts = [];
 
@@ -1817,26 +1816,6 @@ async function loadHomeAlerts() {
     if (reqRes.success && reqRes.data.length > 0) {
       const total = reqRes.data.reduce((s,r) => s + (r.items||[]).reduce((ss,i)=>ss+Number(i.amount),0), 0);
       alerts.push({ icon: '📋', text: `待核准請款單 ${reqRes.data.length} 筆`, sub: `合計 NT$ ${fmt(total)}`, color: '#1a5a8a', action: `showPage('requisition')` });
-    }
-
-    // 逾期應收款
-    if (recRes.success) {
-      const overdue = recRes.data.filter(r => r.rtype==='應收' && r.dueDate && new Date(r.dueDate) < new Date() && !['已收','已付'].includes(r.status));
-      if (overdue.length > 0) {
-        const total = overdue.reduce((s,r)=>s+Number(r.amount),0);
-        alerts.push({ icon: '⚠️', text: `逾期應收款 ${overdue.length} 筆`, sub: `合計 NT$ ${fmt(total)}`, color: 'var(--expense-color)', action: `showPage('receivables')` });
-      }
-
-      // 即將到期應付款（7天內）
-      const soon = recRes.data.filter(r => {
-        if (r.rtype !== '應付' || ['已收','已付'].includes(r.status)) return false;
-        const due = new Date(r.dueDate);
-        const diff = (due - new Date()) / (1000*60*60*24);
-        return diff >= 0 && diff <= 7;
-      });
-      if (soon.length > 0) {
-        alerts.push({ icon: '🔔', text: `7天內到期應付款 ${soon.length} 筆`, sub: '', color: 'var(--accent-case)', action: `showPage('receivables')` });
-      }
     }
 
     if (alerts.length === 0) {
@@ -2133,180 +2112,6 @@ async function loadTrend() {
   } catch(e) {
     content.innerHTML = `<div class="empty">載入失敗：${e.message}</div>`;
   }
-}
-
-// ============================================================
-// 應收應付
-// ============================================================
-async function renderReceivables() {
-  const main = document.getElementById('main');
-  main.innerHTML = `
-    <div class="card">
-      <div class="card-title">${UNIT_NAMES[currentUnit]} · 應收應付款</div>
-      <div style="display:flex;gap:8px;margin-bottom:16px">
-        <button class="btn btn-primary" onclick="openReceivableModal()">＋ 新增</button>
-        <div class="type-toggle" style="margin-bottom:0">
-          <button class="type-btn active income" id="rtab-income" onclick="filterReceivables('應收')">應收款</button>
-          <button class="type-btn" id="rtab-expense" onclick="filterReceivables('應付')">應付款</button>
-        </div>
-      </div>
-      <div id="recContent"><div class="loading"><div class="spinner"></div>載入中...</div></div>
-    </div>
-
-    <!-- 應收應付 Modal -->
-    <div class="modal-overlay" id="recModal">
-      <div class="modal">
-        <div class="modal-title" id="recModalTitle">新增應收應付</div>
-        <div class="form-row">
-          <label class="form-label">類型</label>
-          <select class="form-input" id="recType"><option value="應收">應收款</option><option value="應付">應付款</option></select>
-        </div>
-        <div class="form-row">
-          <label class="form-label">對象</label>
-          <input class="form-input" type="text" id="recCounterpart" placeholder="公司或個人名稱">
-        </div>
-        <div class="form-row">
-          <label class="form-label">說明</label>
-          <input class="form-input" type="text" id="recDesc">
-        </div>
-        <div class="form-row">
-          <label class="form-label">金額</label>
-          <input class="form-input" type="number" id="recAmount">
-        </div>
-        <div class="form-row">
-          <label class="form-label">到期日</label>
-          <input class="form-input" type="date" id="recDue">
-        </div>
-        <div class="form-row">
-          <label class="form-label">狀態</label>
-          <select class="form-input" id="recStatus">
-            <option>未收</option><option>已收</option><option>部分收</option><option>未付</option><option>已付</option>
-          </select>
-        </div>
-        <div class="form-row">
-          <label class="form-label">備註</label>
-          <input class="form-input" type="text" id="recNote">
-        </div>
-        <div class="modal-actions">
-          <button class="btn" onclick="closeRecModal()">取消</button>
-          <button class="btn btn-primary" onclick="saveReceivable()">儲存</button>
-        </div>
-      </div>
-    </div>
-  `;
-
-  await loadReceivables('應收');
-}
-
-let currentRecFilter = '應收';
-let editingRec = null;
-let allReceivables = [];
-
-async function loadReceivables(filter) {
-  currentRecFilter = filter || currentRecFilter;
-  const content = document.getElementById('recContent');
-  if (!content) return;
-
-  try {
-    const res = await api({ action: 'getReceivables', unit: currentUnit });
-    if (!res.success) { content.innerHTML = `<div class="empty">${res.message}</div>`; return; }
-    allReceivables = res.data;
-    const filtered = allReceivables.filter(r => r.rtype === currentRecFilter);
-
-    if (filtered.length === 0) { content.innerHTML = '<div class="empty">沒有資料</div>'; return; }
-
-    const total = filtered.reduce((s,r)=>s+Number(r.amount),0);
-    const pending = filtered.filter(r=>!['已收','已付'].includes(r.status)).reduce((s,r)=>s+Number(r.amount),0);
-    const color = currentRecFilter === '應收' ? 'var(--income-color)' : 'var(--expense-color)';
-
-    content.innerHTML = `
-      <div style="display:flex;gap:16px;margin-bottom:16px">
-        <div class="summary-card" style="flex:1"><div class="summary-label">總金額</div><div class="summary-value" style="color:${color}">${fmt(total)}</div></div>
-        <div class="summary-card" style="flex:1"><div class="summary-label">待處理</div><div class="summary-value" style="color:var(--text)">${fmt(pending)}</div></div>
-      </div>
-      <div class="tbl-wrap">
-        <table>
-          <thead><tr>
-            <th>對象</th><th>說明</th><th>到期日</th><th style="text-align:right">金額</th><th>狀態</th><th></th>
-          </tr></thead>
-          <tbody>
-            ${filtered.map(r => {
-              const isOverdue = r.dueDate && new Date(r.dueDate) < new Date() && !['已收','已付'].includes(r.status);
-              const statusColor = ['已收','已付'].includes(r.status) ? 'var(--text3)' : isOverdue ? 'var(--expense-color)' : 'var(--income-color)';
-              return `<tr>
-                <td style="font-weight:500">${r.counterpart}</td>
-                <td style="color:var(--text2)">${r.description}</td>
-                <td style="font-family:var(--mono);font-size:17px;color:${isOverdue?'var(--expense-color)':'var(--text2)'}">${r.dueDate||'—'}${isOverdue?' ⚠':''}
-                </td>
-                <td style="text-align:right;font-family:var(--mono);color:${color}">${fmt(r.amount)}</td>
-                <td><span style="font-size:17px;color:${statusColor}">${r.status}</span></td>
-                <td style="white-space:nowrap">
-                  <button class="btn btn-sm" onclick='openReceivableModal(${JSON.stringify(r).replace(/'/g,"&#39;")})'>編輯</button>
-                  <button class="btn btn-sm btn-danger" onclick="deleteRec2('${r.id}')">刪除</button>
-                </td>
-              </tr>`;
-            }).join('')}
-          </tbody>
-        </table>
-      </div>
-    `;
-  } catch(e) {
-    content.innerHTML = `<div class="empty">載入失敗：${e.message}</div>`;
-  }
-}
-
-function filterReceivables(type) {
-  currentRecFilter = type;
-  document.getElementById('rtab-income')?.classList.toggle('active', type==='應收');
-  document.getElementById('rtab-income')?.classList.toggle('income', type==='應收');
-  document.getElementById('rtab-expense')?.classList.toggle('active', type==='應付');
-  document.getElementById('rtab-expense')?.classList.toggle('expense', type==='應付');
-  loadReceivables(type);
-}
-
-function openReceivableModal(rec) {
-  editingRec = rec || null;
-  document.getElementById('recModalTitle').textContent = rec ? '編輯' : '新增應收應付';
-  document.getElementById('recType').value = rec?.rtype || currentRecFilter;
-  document.getElementById('recCounterpart').value = rec?.counterpart || '';
-  document.getElementById('recDesc').value = rec?.description || '';
-  document.getElementById('recAmount').value = rec?.amount || '';
-  document.getElementById('recDue').value = rec?.dueDate || '';
-  document.getElementById('recStatus').value = rec?.status || (currentRecFilter === '應付' ? '未付' : '未收');
-  document.getElementById('recNote').value = rec?.note || '';
-  chipSelect('recType');
-  chipSelect('recStatus');
-  document.getElementById('recModal').classList.add('show');
-}
-
-function closeRecModal() {
-  document.getElementById('recModal').classList.remove('show');
-  editingRec = null;
-}
-
-async function saveReceivable() {
-  const record = {
-    id: editingRec?.id,
-    unit: currentUnit,
-    rtype: document.getElementById('recType').value,
-    counterpart: document.getElementById('recCounterpart').value,
-    description: document.getElementById('recDesc').value,
-    amount: parseFloat(document.getElementById('recAmount').value) || 0,
-    dueDate: document.getElementById('recDue').value,
-    status: document.getElementById('recStatus').value,
-    note: document.getElementById('recNote').value
-  };
-  const action = editingRec ? 'updateReceivable' : 'addReceivable';
-  const res = await api({ action, record });
-  if (res.success) { toast('已儲存', 'ok'); closeRecModal(); loadReceivables(); }
-  else toast(res.message, 'err');
-}
-
-async function deleteRec2(id) {
-  if (!confirm('確定刪除？')) return;
-  const res = await api({ action: 'deleteReceivable', id });
-  if (res.success) { toast('已刪除', 'ok'); loadReceivables(); }
-  else toast(res.message, 'err');
 }
 
 // ============================================================
