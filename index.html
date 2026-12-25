@@ -8,10 +8,10 @@
   @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;700&display=swap');
 
   :root {
-    --bg: #f4f1ea;
+    --bg: #f3efe7;
     --surface: #ffffff;
-    --surface2: #f0f0ee;
-    --border: #ddddd8;
+    --surface2: #f7f4ed;
+    --border: #e2dccf;
     --accent-studio: #5a7a10;   /* 教室 - 深橄欖綠 */
     --accent-case: #1a6a8f;     /* CASE - 深藍 */
     --accent-bense: #9c2a5a;    /* 本勢 - 深玫紅 */
@@ -21,7 +21,7 @@
     --text3: #6b6b64;
     --income-color: #1a7a40;
     --expense-color: #a83228;
-    --radius: 10px;
+    --radius: 12px;
     --font: 'Noto Sans TC', sans-serif;
     --mono: var(--font);
   }
@@ -618,7 +618,44 @@
   #loginMsg { color: var(--expense-color); font-size: 16px; min-height: 26px; margin: 10px 0; }
   @media print { .login-bg { display: none !important; } }
 
+
+  /* ── 版面風格：大圓角卡片、大數字、細虛線，顏色只留給正負 ── */
+  .card { border-radius: 20px; padding: 26px; box-shadow: 0 1px 2px rgba(60,50,30,.04), 0 8px 24px rgba(60,50,30,.05); }
+  .card-title { font-size: 20px; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--text); }
+  .sidebar { border-right: none; box-shadow: 1px 0 0 var(--border); }
+  .logo { border-radius: 16px; }
+  .unit-tab, .nav-btn { border-radius: 12px; }
+  .nav-btn.active { background: #35322c; color: #fff; }
+  .nav-btn.active:hover { background: #35322c; color: #fff; }
+  .btn, .chip, .type-toggle { border-radius: 12px; }
+  .modal { border-radius: 20px; }
+  .pl-section-title { font-size: 20px; font-weight: 700; letter-spacing: 0; padding-top: 0; border-bottom: 2px solid var(--text); }
+  .pl-section-title.income, .pl-section-title.expense { color: var(--text); }
+  .pl-row { padding: 11px 0; border-bottom: 1px dashed #cfc8b8; }
+  .pl-row .pl-cat { color: var(--text); }
+  .pl-row .pl-val { font-weight: 700; }
+  .pl-total { font-size: 20px; padding-top: 14px; }
+  .pl-net-bar { border: none; border-radius: 16px; padding: 20px 24px; }
+  .pl-net-value { font-size: 40px; }
+  .all-pl th, .all-pl td { padding: 12px; border-bottom: 1px dashed #cfc8b8; }
+  .all-pl .sec.income td, .all-pl .sec.expense td { background: none; color: var(--text); font-size: 20px; padding-top: 24px; border-bottom: 2px solid var(--text); }
+  tbody tr { border-bottom: 1px dashed #cfc8b8; }
+  .hero-label { font-size: 18px; color: var(--text2); }
+  .hero-value { font-size: 52px; line-height: 1.2; font-weight: 700; letter-spacing: -.01em; }
+  .pos { color: var(--income-color); } .neg { color: var(--expense-color); }
+  .unit-list { margin-top: 18px; border-top: 2px solid var(--text); }
+  .unit-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 0; border-bottom: 1px dashed #cfc8b8; }
+  .unit-row b { display: block; font-size: 20px; }
+  .unit-row small { font-size: 16px; color: var(--text2); }
+  .unit-row small span { display: inline-block; margin-right: 12px; }
+  .pl-grid { gap: 16px 48px; }
+  .form-input { border-radius: 12px; }
+  .unit-row .unit-net { font-size: 24px; font-weight: 700; white-space: nowrap; }
+  .unit-row i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; }
+
   @media screen and (max-width: 900px) {
+    .hero-value { font-size: 42px; }
+    .home-grid .card .unit-row { flex-wrap: nowrap; }
     .mobile-bar {
       display: flex; align-items: center; gap: 12px; position: sticky; top: 0; z-index: 90;
       padding: 8px 12px; background: #fffdf9; border-bottom: 1px solid var(--border); font-size: 19px; font-weight: 700;
@@ -1920,28 +1957,23 @@ async function loadHomeSummary(y, m) {
     adjustAll(d);
 
     content.innerHTML = `
-      <div style="display:flex;flex-direction:column;gap:8px">
+      <div class="hero-label">三單位合計淨損益</div>
+      <div class="hero-value ${d.grandNet >= 0 ? 'pos' : 'neg'}">${d.grandNet >= 0 ? '+' : ''}${fmt(d.grandNet)}</div>
+      <div class="unit-list">
         ${['STUDIO','CASE','BENSE'].map(u => {
           const s = d.summaries[u];
-          const netClass = s.netProfit >= 0 ? 'income' : 'expense';
-          const unitColor = UNIT_ACCENT[u];
           return `
-            <div style="display:flex;align-items:center;gap:12px;padding:10px 14px;background:var(--surface2);border-radius:var(--radius);border:1px solid var(--border)">
-              <div style="font-size:17px;color:${unitColor};font-family:var(--mono);min-width:80px;white-space:nowrap">${UNIT_NAMES[u].split('（')[0]}</div>
-              <div style="flex:1;display:flex;gap:16px;font-size:17px;font-family:var(--mono)">
-                <span style="color:var(--income-color)">↑ ${fmt(s.totalIncome)}</span>
-                <span style="color:var(--expense-color)">↓ ${fmt(s.totalExpense)}</span>
+            <div class="unit-row">
+              <div>
+                <b><i style="background:${UNIT_ACCENT[u]}"></i>${UNIT_NAMES[u].split('（')[0]}</b>
+                <small><span>收入 ${fmt(s.totalIncome)}</span> <span>支出 ${fmt(s.totalExpense)}</span></small>
               </div>
-              <div style="font-family:var(--mono);font-size:17px;font-weight:700;color:var(--${netClass}-color)">${s.netProfit>=0?'+':''}${fmt(s.netProfit)}</div>
+              <div class="unit-net ${s.netProfit >= 0 ? 'pos' : 'neg'}">${s.netProfit >= 0 ? '+' : ''}${fmt(s.netProfit)}</div>
             </div>
           `;
         }).join('')}
-        <div style="display:flex;justify-content:space-between;padding:8px 14px;border-top:1px solid var(--border);margin-top:4px">
-          <span style="font-size:17px;color:var(--text2)">三單位合計淨損益</span>
-          <span style="font-family:var(--mono);font-size:18px;font-weight:700;color:${d.grandNet>=0?'var(--income-color)':'var(--expense-color)'}">${d.grandNet>=0?'+':''}${fmt(d.grandNet)}</span>
-        </div>
-        <div style="padding:0 14px">${dividendRows(d.dividend, d.grandNet)}</div>
       </div>
+      ${dividendRows(d.dividend, d.grandNet)}
     `;
   } catch(e) {
     content.innerHTML = `<div class="empty">載入失敗</div>`;
