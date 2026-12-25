@@ -2328,7 +2328,7 @@ async function renderRequisition() {
           <select class="form-input" id="approveAccount"></select>
         </div>
         <div style="font-size:17px;color:var(--text2);margin:12px 0;padding:10px;background:var(--surface2);border-radius:var(--radius)">
-          核准後將自動寫入支出明細，此操作無法復原。
+          核准後將自動寫入支出明細，此操作無法復原。提撥（零用金、攝影費）和代收代付不會記成支出。
         </div>
         <div class="modal-actions">
           <button class="btn" onclick="closeApproveModal()">取消</button>
@@ -2444,6 +2444,7 @@ async function confirmBatchApprove() {
   if (!payDate) { toast('請選付款日', 'err'); return; }
   const list = selectedReqs();
   let done = 0, error = '';
+  const skipped = [];
   btn.disabled = cancel.disabled = true;
   // 逐張送出，遇到問題就停，避免狀態不明時繼續寫入
   for (const r of list) {
@@ -2452,6 +2453,7 @@ async function confirmBatchApprove() {
       const res = await api({ action: 'approveRequisition', id: r.id, payDate, account: r.account });
       if (!res.success) { error = `${r.id}：${res.message}`; break; }
       done++;
+      skipped.push(...(res.skipped || []).map(s => `${r.id} ${s}`));
     } catch (e) {
       error = `${r.id} 沒有收到回應，請確認它的狀態再決定要不要重按`;
       break;
@@ -2462,6 +2464,7 @@ async function confirmBatchApprove() {
   closeBatchApprove();
   if (error) alert(`已核准 ${done} 張，後面的沒有送出。\n${error}`);
   else toast(`已核准 ${done} 張`, 'ok');
+  alertSkipped(skipped);
   loadRequisitions(currentReqFilter);
 }
 
@@ -2699,6 +2702,11 @@ function closeApproveModal() {
   approvingReqId = null;
 }
 
+// 列出沒有記成支出的項目，讓人看得到、判斷錯了可以自己補記
+function alertSkipped(items) {
+  if (items && items.length) alert(`這 ${items.length} 項是提撥或代收代付，沒有記成支出：\n${items.join('\n')}`);
+}
+
 async function confirmApprove() {
   const payDate = document.getElementById('approveDate').value;
   const account = document.getElementById('approveAccount').value;
@@ -2708,6 +2716,7 @@ async function confirmApprove() {
     const res = await api({ action: 'approveRequisition', id: approvingReqId, payDate, account });
     if (res.success) {
       toast(`已核准付款，寫入 ${res.recordsAdded} 筆支出`, 'ok');
+      alertSkipped(res.skipped);
       closeApproveModal();
       loadRequisitions(currentReqFilter);
     } else toast(res.message, 'err');
