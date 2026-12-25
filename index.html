@@ -640,6 +640,21 @@
   .all-pl th, .all-pl td { padding: 12px; border-bottom: 1px dashed #cfc8b8; }
   .all-pl .sec.income td, .all-pl .sec.expense td { background: none; color: var(--text); font-size: 20px; padding-top: 24px; border-bottom: 2px solid var(--text); }
   tbody tr { border-bottom: 1px dashed #cfc8b8; }
+  .miss-list { margin-top: 18px; border-top: 2px solid var(--text); }
+  .miss-list div { display: flex; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px dashed #cfc8b8; }
+  .miss-list span:last-child { font-weight: 700; color: var(--expense-color); text-align: right; }
+  .fill-list { display: grid; grid-template-columns: minmax(0, 1fr) 150px; align-items: center; max-width: 720px; border-top: 2px solid var(--text); margin-bottom: 18px; }
+  .fill-list > * { margin: 0; }
+  .fill-list label { display: flex; align-items: center; gap: 14px; padding: 12px 0; cursor: pointer; }
+  .fill-list label > input { width: 24px; height: 24px; flex: none; accent-color: var(--accent); }
+  .fill-list b { display: block; } .fill-list small { font-size: 16px; color: var(--text2); }
+  .fill-list .form-input { text-align: right; font-weight: 700; }
+  .miss-tbl td, .miss-tbl th { text-align: right; padding: 11px 8px; white-space: nowrap; font-size: 17px; }
+  .miss-tbl td:first-child, .miss-tbl th:first-child { text-align: left; position: sticky; left: 0; background: var(--surface); }
+  .miss-tbl .sec td { font-size: 20px; font-weight: 700; padding-top: 24px; border-bottom: 2px solid var(--text); }
+  .miss-tbl .gap { background: #f8e9e7; color: var(--expense-color); font-weight: 700; }
+  .miss-tbl .wait { background: #fbf1da; color: #7a5510; }
+  .miss-tbl .none { color: #b5ae9f; }
   .hero-label { font-size: 18px; color: var(--text2); }
   .hero-value { font-size: 52px; line-height: 1.2; font-weight: 700; letter-spacing: -.01em; }
   .pos { color: var(--income-color); } .neg { color: var(--expense-color); }
@@ -655,6 +670,7 @@
 
   @media screen and (max-width: 900px) {
     .hero-value { font-size: 42px; }
+    .fill-list { grid-template-columns: minmax(0, 1fr) 108px; }
     .home-grid .card .unit-row { flex-wrap: nowrap; }
     .mobile-bar {
       display: flex; align-items: center; gap: 12px; position: sticky; top: 0; z-index: 90;
@@ -704,6 +720,7 @@
     <button class="nav-btn" data-page="trend" onclick="showPage('trend')">趨勢圖</button>
     <button class="nav-btn" data-page="requisition" onclick="showPage('requisition')">請款單</button>
     <button class="nav-btn" data-page="all" onclick="showPage('all')">整合損益表</button>
+    <button class="nav-btn" data-page="missing" onclick="showPage('missing')">缺漏檢查</button>
     <button class="nav-btn" data-page="settings" onclick="showPage('settings')">設定</button>
   </div>
   <div class="api-status">
@@ -828,7 +845,7 @@ async function startApp() {
   await loadAll();
   if (!session) return;
   // 登入過期後重新登入時，只重新整理純檢視的頁面，避免填到一半的資料消失
-  const viewOnly = ['home', 'ledger', 'pl', 'yearly', 'trend', 'all'].includes(currentPage);
+  const viewOnly = ['home', 'ledger', 'pl', 'yearly', 'trend', 'all', 'missing'].includes(currentPage);
   if (!appStarted || (viewOnly && !document.querySelector('.modal-overlay.show'))) showPage(currentPage);
   appStarted = true;
 }
@@ -968,7 +985,7 @@ function localDate(daysAgo = 0) {
 function renderPage() {
   toggleMenu(false);
   document.getElementById('mobileTitle').textContent =
-    document.querySelector('.nav-btn.active').textContent + (currentPage === 'all' ? '' : ` · ${document.querySelector('.unit-tab.active').textContent}`);
+    document.querySelector('.nav-btn.active').textContent + (['all', 'missing'].includes(currentPage) ? '' : ` · ${document.querySelector('.unit-tab.active').textContent}`);
   switch (currentPage) {
     case 'home':        renderHome(); break;
     case 'entry':       renderEntry(); break;
@@ -978,6 +995,7 @@ function renderPage() {
     case 'trend':       renderTrend(); break;
     case 'requisition': renderRequisition(); break;
     case 'all':         renderAll(); break;
+    case 'missing':     renderMissing(); break;
     case 'settings':    renderSettings(); break;
   }
 }
@@ -1699,6 +1717,220 @@ async function loadPL() {
     `;
   } catch (e) {
     content.innerHTML = `<div class="empty">載入失敗：${e.message}</div>`;
+  }
+}
+
+// ============================================================
+// 缺漏檢查：每月固定項目 × 12 個月，照歸屬月份看有沒有登
+// ============================================================
+const EVERY = [1,2,3,4,5,6,7,8,9,10,11,12], ODD = [1,3,5,7,9,11], EVEN = [2,4,6,8,10,12];
+// [單位, 顯示名稱, 科目, 說明要符合（可省略）, 應該要有的月份, true＝金額固定且不走請款單，可以一鍵帶入]；新增固定項目加一列就好
+const FIXED_ITEMS = [
+  ['STUDIO', '薪資', '薪資', null, EVERY],
+  ['STUDIO', '租金', '租金', null, EVERY],
+  ['STUDIO', '電費（一樓）', '水電費', /電/, EVERY],
+  ['STUDIO', '水費', '水電費', /水費/, ODD],
+  ['STUDIO', '網路', '電話網路費', /網路/, EVERY, true],
+  ['STUDIO', '市內電話', '電話網路費', /市話|市內電話/, EVERY],
+  ['STUDIO', '勞保', '勞健保勞退', /勞保|勞健保/, EVERY],
+  ['STUDIO', '健保', '勞健保勞退', /健保/, EVERY],
+  ['STUDIO', '勞退', '勞健保勞退', /勞退/, EVERY],
+  ['STUDIO', '二代健保', '二代健保', null, EVERY],
+  ['STUDIO', '租賃稅', '租賃稅', null, EVERY, true],
+  ['STUDIO', '管理費', '管理費', null, EVERY],
+  ['STUDIO', '清潔費', '清潔費', null, EVERY, true],
+  ['STUDIO', '記帳費', '記帳費', null, ODD, true],
+  ['CASE', '舞者抽成', '舞者抽成', null, EVERY],
+  ['CASE', '辦公室租金', '租金', null, EVERY],
+  ['CASE', '電費（三樓）', '水電費', /電/, EVEN],
+  ['CASE', '水費', '水電費', /水費/, ODD],
+  ['CASE', '辦公室市話及網路', '電話網路費', /市話|網路/, EVERY],
+  ['CASE', '舞者經紀手機', '電話網路費', /9\d{8}|手機/, EVERY],
+  ['CASE', '勞保', '勞健保勞退', /勞保|勞健保/, EVERY],
+  ['CASE', '健保', '勞健保勞退', /健保/, EVERY],
+  ['CASE', '勞退', '勞健保勞退', /勞退/, EVERY],
+  ['CASE', '二代健保', '二代健保', null, EVERY],
+  ['CASE', '租賃稅', '租賃稅', null, EVERY, true],
+  ['CASE', '營業稅', '營業稅', null, ODD],
+  ['CASE', '管理費', '管理費', null, EVERY],
+  ['CASE', '記帳費', '記帳費', null, ODD, true],
+  ['BENSE', '電話費', '電話費', null, EVERY, true],
+  ['BENSE', '營業稅', '營業稅', null, ODD],
+  ['BENSE', '記帳費', '記帳費', null, ODD, true],
+];
+// 每格：amount 已登金額、wait 待核准請款單、gap 過了還沒登、soon 本月還沒登、空白＝這個月不用
+const isItem = (r, [unit, , cat, re]) => r.unit === unit && r.category === cat && (!re || re.test(r.description));
+function checkFixedItems(records, pending, year, nowYM) {
+  const hit = (list, item, ym) => list.filter(r => r.belongMonth === ym && isItem(r, item));
+  return FIXED_ITEMS.map(item => ({
+    unit: item[0], name: item[1],
+    cells: EVERY.map(m => {
+      const ym = `${year}-${String(m).padStart(2, '0')}`;
+      const done = hit(records, item, ym);
+      if (done.length) return { state: 'amount', amount: done.reduce((t, r) => t + Number(r.amount), 0), count: done.length };
+      if (hit(pending, item, ym).length) return { state: 'wait' };
+      if (!item[4].includes(m) || ym > nowYM) return { state: '' };
+      return { state: ym < nowYM ? 'gap' : 'soon' };
+    })
+  }));
+}
+
+// 上一筆說明裡的年月往後推，例：202609~10 推兩個月變 202611~12
+function shiftDescription(description, diff) {
+  const move = (y, m) => { const n = y * 12 + m - 1 + diff; return [Math.floor(n / 12), String(n % 12 + 1).padStart(2, '0')]; };
+  return description.replace(/【.*?】/g, '').replace(/(20\d{2})(0[1-9]|1[0-2])(?!\d)(?:~(\d{2})(?!\d))?/g, (_, y, m, m2) =>
+    move(+y, +m).join('') + (m2 ? '~' + move(+y, +m2)[1] : ''));
+}
+
+// 這個月還沒登的固定金額項目，金額和說明照上一筆帶入
+function fixedToFill({ records, pending }, ym) {
+  const index = s => Number(s.slice(0, 4)) * 12 + Number(s.slice(5, 7));
+  return FIXED_ITEMS.filter(item => item[5] && item[4].includes(Number(ym.slice(5, 7))))
+    .filter(item => ![...records, ...pending].some(r => r.belongMonth === ym && isItem(r, item)))
+    .flatMap(item => {
+      // 1 月的記帳費含年度結算，金額比較高，不拿來當範本
+      const last = records.filter(r => isItem(r, item) && r.belongMonth < ym && !/年度結算/.test(r.description))
+        .sort((a, b) => b.belongMonth.localeCompare(a.belongMonth))[0];
+      return last ? [{ unit: item[0], name: item[1], category: item[2], amount: Number(last.amount), lastMonth: last.belongMonth,
+        description: shiftDescription(last.description, index(ym) - index(last.belongMonth)) }] : [];
+    });
+}
+
+let missData = null; // 缺漏檢查目前載入的資料
+async function fetchFixedData(year) {
+  // 後端照付款日期篩年度；帳可能前一年先付或隔年才付，所以前後各多抓一年，再用歸屬月份比對
+  const results = await Promise.all([
+    api({ action: 'getRequisitions', unit: '', status: '待核准' }),
+    ...['STUDIO', 'CASE', 'BENSE'].flatMap(unit => [year - 1, year, year + 1].map(y => api({ action: 'getRecords', unit, type: 'expense', year: y })))
+  ]);
+  const bad = results.find(r => !r.success);
+  if (bad) throw new Error(bad.message);
+  const [reqs, ...recs] = results;
+  return {
+    pending: reqs.data.flatMap(r => (r.items || []).map(i => ({
+      unit: /藝能.*二代健保/.test(i.description) ? 'CASE' : r.unit, // 藝能的二代健保跟教室開在同一張請款單
+      category: i.category, description: String(i.description || ''), belongMonth: r.belongMonth
+    }))),
+    records: recs.flatMap(r => r.data).map(r => ({ ...r, description: String(r.description || '') }))
+  };
+}
+
+const fillMonth = () => `${document.getElementById('missYear').value}-${document.getElementById('fillMonth').value.padStart(2, '0')}`;
+function renderFill() {
+  const ym = fillMonth();
+  document.getElementById('fillTitle').textContent = `固定支出一鍵帶入 · ${ym.replace('-', '年')}月`;
+  const rows = fixedToFill(missData, ym);
+  const now = new Date(), today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const lastDay = `${ym}-${new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0).getDate()}`;
+  document.getElementById('fillRows').innerHTML = !rows.length ? '<div class="hero-label">這個月的固定項目都登好了 ✓</div>' : `
+    <div class="fill-list">${rows.map((r, i) => `
+      <label><input type="checkbox" data-fill="${i}" checked onchange="fillTotal()">
+        <span><b>${UNIT_NAMES[r.unit].split('（')[0]}　${r.name}</b><small>${escFill(r.description)}</small></span></label>
+      <input class="form-input" type="number" inputmode="numeric" min="1" data-amount="${i}" value="${r.amount}" oninput="fillTotal()" aria-label="${r.name}金額">`).join('')}
+    </div>
+    <div class="month-row"><label for="fillDate">付款日期</label><input class="form-input" style="width:auto" type="date" id="fillDate" value="${ym === today.slice(0, 7) ? today : lastDay}"></div>
+    <button class="btn btn-primary daily-save" id="fillSave" onclick="saveFill()"></button>`;
+  if (rows.length) fillTotal();
+}
+const escFill = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+function fillPicked() {
+  return fixedToFill(missData, fillMonth()).map((r, i) => ({ ...r, amount: Number(document.querySelector(`[data-amount="${i}"]`).value) }))
+    .filter((r, i) => document.querySelector(`[data-fill="${i}"]`).checked);
+}
+function fillTotal() {
+  const picked = fillPicked(), btn = document.getElementById('fillSave');
+  btn.disabled = !picked.length || picked.some(r => !(r.amount > 0));
+  btn.textContent = `登入 ${picked.length} 筆，合計 ${fmt(picked.reduce((t, r) => t + r.amount, 0))}`;
+}
+async function saveFill() {
+  const btn = document.getElementById('fillSave');
+  const ym = fillMonth(), date = document.getElementById('fillDate').value;
+  if (btn.disabled) return;
+  if (!date) { toast('請選付款日期', 'err'); return; }
+  const picked = fillPicked();
+  const sidebar = document.querySelector('.sidebar'), main = document.getElementById('main');
+  btn.disabled = true; btn.textContent = '儲存中...'; sidebar.inert = main.inert = true;
+  try {
+    // 存之前重抓一次，別的裝置剛登過的就不再登
+    const open = fixedToFill(await fetchFixedData(Number(ym.slice(0, 4))), ym);
+    const records = picked.filter(p => open.some(o => o.unit === p.unit && o.name === p.name))
+      .map(p => ({ unit: p.unit, type: 'expense', date, belongMonth: ym, category: p.category, description: p.description, amount: p.amount, account: '', note: '固定支出帶入' }));
+    if (records.length) {
+      const res = await api({ action: 'addRecords', records });
+      if (!res.success) { toast(res.message || '儲存失敗', 'err'); return; }
+    }
+    toast(records.length === picked.length ? `已登入 ${records.length} 筆` : `已登入 ${records.length} 筆，其他 ${picked.length - records.length} 筆先前已登過`, 'ok');
+  } catch (e) {
+    toast('沒有收到回應，請看下面的表確認有沒有存到，再決定要不要重存', 'err');
+  } finally {
+    sidebar.inert = main.inert = false;
+    await loadMissing();
+  }
+}
+
+function renderMissing() {
+  document.getElementById('main').innerHTML = `
+    <div class="card" id="fillCard" hidden>
+      <div class="card-title" id="fillTitle">固定支出一鍵帶入</div>
+      <div class="month-row">
+        <label for="fillMonth">歸屬月份</label>
+        <select id="fillMonth" class="form-input" style="width:auto" onchange="renderFill()">${EVERY.map(m => `<option value="${m}" ${m === currentMonth ? 'selected' : ''}>${m}月</option>`).join('')}</select>
+      </div>
+      <div id="fillRows"></div>
+    </div>
+    <div class="card">
+      <div class="card-title">缺漏檢查 · 每月固定支出</div>
+      <div class="month-row">
+        <label for="missYear">年度</label>
+        <select id="missYear" class="form-input" style="width:auto" onchange="loadMissing()">
+          ${YEARS.map(y => `<option ${y===currentYear?'selected':''}>${y}</option>`).join('')}
+        </select>
+      </div>
+      <div id="missSummary"><div class="loading"><div class="spinner"></div>載入中...</div></div>
+    </div>
+    <div class="card" id="missTable" hidden></div>
+  `;
+  return loadMissing();
+}
+
+async function loadMissing() {
+  const year = Number(document.getElementById('missYear').value);
+  const stale = () => Number(document.getElementById('missYear')?.value) !== year;
+  const units = ['STUDIO', 'CASE', 'BENSE'];
+  try {
+    const data = await fetchFixedData(year);
+    if (stale()) return;
+    missData = data;
+    const { records, pending } = data;
+    const now = new Date();
+    const rows = checkFixedItems(records, pending, year, `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`);
+
+    const months = (row, state) => row.cells.map((c, i) => c.state === state ? i + 1 : 0).filter(Boolean);
+    const count = state => rows.reduce((t, r) => t + months(r, state).length, 0);
+    const unitName = u => UNIT_NAMES[u].split('（')[0];
+    const list = state => rows.filter(r => months(r, state).length)
+      .map(r => `<div><span>${unitName(r.unit)}　${r.name}</span><span>${months(r, state).join('、')} 月</span></div>`).join('');
+    document.getElementById('missSummary').innerHTML = `
+      <div class="hero-label">${year} 年還沒登的</div>
+      <div class="hero-value ${count('gap') ? 'neg' : 'pos'}">${count('gap') ? count('gap') + ' 筆' : '沒有缺漏 ✓'}</div>
+      <div class="hero-label">另有待核准 ${count('wait')} 筆、本月還沒登 ${count('soon')} 筆</div>
+      ${count('gap') ? `<div class="miss-list">${list('gap')}</div>` : ''}
+    `;
+    const cell = c => ({
+      amount: () => `<td>${fmt(c.amount)}${c.count > 1 ? `<br><small>${c.count} 筆</small>` : ''}</td>`,
+      wait: () => '<td class="wait">待核准</td>', gap: () => '<td class="gap">缺</td>', soon: () => '<td class="none">本月</td>', '': () => '<td></td>'
+    })[c.state]();
+    document.getElementById('fillCard').hidden = false;
+    renderFill();
+    const table = document.getElementById('missTable');
+    table.hidden = false;
+    table.innerHTML = `<div class="tbl-wrap"><table class="miss-tbl">
+      <thead><tr><th>項目</th>${EVERY.map(m => `<th>${m}月</th>`).join('')}</tr></thead>
+      <tbody>${units.map(u => `<tr class="sec"><td colspan="13">${unitName(u)}</td></tr>` +
+        rows.filter(r => r.unit === u).map(r => `<tr><td>${r.name}</td>${r.cells.map(cell).join('')}</tr>`).join('')).join('')}</tbody>
+    </table></div>`;
+  } catch (e) {
+    if (!stale()) document.getElementById('missSummary').innerHTML = `<div class="empty">載入失敗：${e.message}</div>`;
   }
 }
 
