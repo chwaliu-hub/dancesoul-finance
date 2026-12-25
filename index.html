@@ -833,7 +833,10 @@ async function loadAll() {
 
 async function loadCategories() {
   const res = await api({ action: 'getCategories' });
-  if (res.success) categories = res.data;
+  if (res.success) {
+    categories = res.data;
+    Object.values(categories).forEach(c => { if (c.expense) c.expense = sortExpense(c.expense); });
+  }
 }
 
 async function loadAccounts() {
@@ -1569,6 +1572,17 @@ function updatePLMonth(val) {
 }
 
 // 股東分紅看的是三單位整體，不是營運支出：個別單位的損益不列，只在三單位整合損益表和首頁合計另列一項
+// 支出科目順序：先營業成本，再依營所稅申報書的費用順序；新科目沒列在這裡時排在「其他」前面
+const EXPENSE_ORDER = [
+  '課費支出', '舞者抽成', '經紀抽成', '版稅拆分', '課程拍攝', '租借教室', '進貨',
+  '薪資', '租金', '辦公用品', '清潔用品', '交通費', '郵寄快遞費', '電話網路費', '電話費',
+  '設備修繕保養', '行銷廣告', '水電費', '產險', '勞健保勞退', '二代健保',
+  '租賃稅', '營業稅', '代扣繳-所得稅', '代扣繳-二代健保',
+  '培訓費用', '管理費', '清潔費', '記帳費', '手續費', '設備器材', '服飾配件',
+  '其他', '其他支出', '罰鍰', '營所稅', '退費', '零用金', '備用金提撥', '股東分紅'
+];
+const expenseRank = cat => { const i = EXPENSE_ORDER.indexOf(cat); return i < 0 ? EXPENSE_ORDER.indexOf('其他') - 0.5 : i; };
+const sortExpense = cats => [...cats].sort((a, b) => expenseRank(a) - expenseRank(b));
 const DIVIDEND = '股東分紅';
 // 退費記在支出（零用金付的），但損益表要從收入扣掉，不算支出
 const REFUND = '退費';
@@ -1613,8 +1627,8 @@ async function loadPL() {
       `<div class="pl-row"><span class="pl-cat">${cat}</span><span class="pl-val">${fmt(val)}</span></div>`
     ).join('') || '<div class="pl-row" style="color:var(--text3)"><span>無資料</span></div>';
 
-    const expenseRows = Object.entries(d.expenseByCategory).map(([cat, val]) =>
-      `<div class="pl-row"><span class="pl-cat">${cat}</span><span class="pl-val">${fmt(val)}</span></div>`
+    const expenseRows = sortExpense(Object.keys(d.expenseByCategory)).map(cat =>
+      `<div class="pl-row"><span class="pl-cat">${cat}</span><span class="pl-val">${fmt(d.expenseByCategory[cat])}</span></div>`
     ).join('') || '<div class="pl-row" style="color:var(--text3)"><span>無資料</span></div>';
 
     const netClass = d.netProfit >= 0 ? 'pos' : 'neg';
@@ -1700,10 +1714,10 @@ async function loadAll2() {
     const signed = v => `<span style="color:var(--${v >= 0 ? 'income' : 'expense'}-color)">${v > 0 ? '+' : ''}${fmt(v)}</span>`;
     const row = (cls, label, vals, show) => `<tr class="${cls}"><td>${label}</td>${vals.map(v => `<td>${v === '' ? '' : show(v)}</td>`).join('')}</tr>`;
     const plain = v => v ? fmt(v) : '—';
-    // 各單位同名的類別放同一列，合計大的排前面
+    // 各單位同名的類別放同一列；支出照科目順序，收入合計大的排前面
     const catRows = key => [...new Set(units.flatMap(s => Object.keys(s[key])))]
       .map(cat => { const v = units.map(s => s[key][cat] || 0); return [cat, sum(v), ...v]; })
-      .sort((a, b) => b[1] - a[1])
+      .sort((a, b) => key === 'expenseByCategory' ? expenseRank(a[0]) - expenseRank(b[0]) : b[1] - a[1])
       .map(([cat, ...v]) => row('', cat, v, plain)).join('') || '<tr><td colspan="5">無資料</td></tr>';
     const total = key => { const v = units.map(s => s[key]); return [sum(v), ...v]; };
 
@@ -2106,7 +2120,7 @@ async function loadYearly() {
     }).join('');
 
     // 支出各科目列
-    const expRows = d.expenseCategories.filter(cat => cat !== DIVIDEND && cat !== REFUND).map(cat => {
+    const expRows = sortExpense(d.expenseCategories.filter(cat => cat !== DIVIDEND && cat !== REFUND)).map(cat => {
       const cells = months.map(m => {
         const val = d.months[m].expenseByCategory[cat] || 0;
         return `<td style="text-align:right;padding:6px 10px;font-family:var(--mono);font-size:17px;color:${val?'var(--expense-color)':'var(--text3)'};border-right:1px solid var(--border)">${val?fmt(val):'—'}</td>`;
