@@ -1570,19 +1570,28 @@ function updatePLMonth(val) {
 
 // 股東分紅看的是三單位整體，不是營運支出：個別單位的損益不列，只在三單位整合損益表和首頁合計另列一項
 const DIVIDEND = '股東分紅';
-function splitDividend(s) {
+// 退費記在支出（零用金付的），但損益表要從收入扣掉，不算支出
+const REFUND = '退費';
+function adjustSummary(s) {
   if ('dividend' in s) return; // 連按時兩次會拿到同一份資料，只拆一次
   s.dividend = s.expenseByCategory[DIVIDEND] || 0;
   delete s.expenseByCategory[DIVIDEND];
   s.totalExpense -= s.dividend;
   s.netProfit += s.dividend;
+  const refund = s.expenseByCategory[REFUND] || 0;
+  delete s.expenseByCategory[REFUND];
+  if (refund) s.incomeByCategory[REFUND] = (s.incomeByCategory[REFUND] || 0) - refund;
+  s.totalExpense -= refund;
+  s.totalIncome -= refund;
 }
-function splitAllDividend(d) {
+function adjustAll(d) {
   if ('dividend' in d) return;
-  Object.values(d.summaries).forEach(splitDividend);
+  Object.values(d.summaries).forEach(adjustSummary);
   d.dividend = Object.values(d.summaries).reduce((t, s) => t + s.dividend, 0);
-  d.grandExpense -= d.dividend;
-  d.grandNet += d.dividend;
+  const sum = key => Object.values(d.summaries).reduce((t, s) => t + s[key], 0);
+  d.grandIncome = sum('totalIncome');
+  d.grandExpense = sum('totalExpense');
+  d.grandNet = sum('netProfit');
 }
 // 有分紅才顯示：分紅金額、分紅後剩餘
 function dividendRows(dividend, net) {
@@ -1598,7 +1607,7 @@ async function loadPL() {
     const res = await api({ action: 'getSummary', unit: currentUnit, year: currentYear, month: currentMonth });
     if (!res.success) { content.innerHTML = `<div class="empty">${res.message}</div>`; return; }
     const d = res.data;
-    splitDividend(d);
+    adjustSummary(d);
 
     const incomeRows = Object.entries(d.incomeByCategory).map(([cat, val]) =>
       `<div class="pl-row"><span class="pl-cat">${cat}</span><span class="pl-val">${fmt(val)}</span></div>`
@@ -1684,7 +1693,7 @@ async function loadAll2() {
     if (stale()) return;
     if (!res.success) { content.innerHTML = `<div class="empty">${res.message}</div>`; return; }
     const d = res.data;
-    splitAllDividend(d);
+    adjustAll(d);
 
     const units = ['STUDIO','CASE','BENSE'].map(u => d.summaries[u]);
     const sum = arr => arr.reduce((t, v) => t + v, 0);
@@ -1883,7 +1892,7 @@ async function loadHomeSummary(y, m) {
     const res = await api({ action: 'getAllSummary', year: y, month: m });
     if (!res.success) { content.innerHTML = `<div class="empty">${res.message}</div>`; return; }
     const d = res.data;
-    splitAllDividend(d);
+    adjustAll(d);
 
     content.innerHTML = `
       <div style="display:flex;flex-direction:column;gap:8px">
@@ -2081,7 +2090,7 @@ async function loadYearly() {
     if (!res.success) { content.innerHTML = `<div class="empty">${res.message}</div>`; return; }
     const d = res.data;
     const months = Array.from({length:12},(_,i)=>i+1);
-    months.forEach(m => splitDividend(d.months[m]));
+    months.forEach(m => adjustSummary(d.months[m]));
     const mLabels = ['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'];
 
     // 摘要列
@@ -2097,7 +2106,7 @@ async function loadYearly() {
     }).join('');
 
     // 支出各科目列
-    const expRows = d.expenseCategories.filter(cat => cat !== DIVIDEND).map(cat => {
+    const expRows = d.expenseCategories.filter(cat => cat !== DIVIDEND && cat !== REFUND).map(cat => {
       const cells = months.map(m => {
         const val = d.months[m].expenseByCategory[cat] || 0;
         return `<td style="text-align:right;padding:6px 10px;font-family:var(--mono);font-size:17px;color:${val?'var(--expense-color)':'var(--text3)'};border-right:1px solid var(--border)">${val?fmt(val):'—'}</td>`;
@@ -2106,7 +2115,8 @@ async function loadYearly() {
     }).join('');
 
     // 收入各科目列
-    const incRows = d.incomeCategories.map(cat => {
+    const incCats = d.incomeCategories.concat(d.expenseCategories.includes(REFUND) && !d.incomeCategories.includes(REFUND) ? REFUND : []);
+    const incRows = incCats.map(cat => {
       const cells = months.map(m => {
         const val = d.months[m].incomeByCategory[cat] || 0;
         return `<td style="text-align:right;padding:6px 10px;font-family:var(--mono);font-size:17px;color:${val?'var(--income-color)':'var(--text3)'};border-right:1px solid var(--border)">${val?fmt(val):'—'}</td>`;
