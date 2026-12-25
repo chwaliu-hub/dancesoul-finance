@@ -209,7 +209,7 @@
   /* ── BATCH INPUT ── */
   .batch-header {
     display: grid;
-    grid-template-columns: 165px 165px 180px minmax(150px, 1fr) 125px 150px 120px 36px;
+    grid-template-columns: 165px 165px 180px minmax(150px, 1fr) 125px 120px 36px;
     min-width: 1170px;
     gap: 10px;
     padding: 0 0 8px;
@@ -228,7 +228,7 @@
 
   .batch-row {
     display: grid;
-    grid-template-columns: 165px 165px 180px minmax(150px, 1fr) 125px 150px 120px 36px;
+    grid-template-columns: 165px 165px 180px minmax(150px, 1fr) 125px 120px 36px;
     min-width: 1170px;
     gap: 10px;
     align-items: center;
@@ -682,7 +682,6 @@
     <button class="nav-btn" data-page="trend" onclick="showPage('trend')">趨勢圖</button>
     <button class="nav-btn" data-page="requisition" onclick="showPage('requisition')">請款單</button>
     <button class="nav-btn" data-page="all" onclick="showPage('all')">總覽</button>
-    <button class="nav-btn" data-page="accounts" onclick="showPage('accounts')">帳戶</button>
     <button class="nav-btn" data-page="settings" onclick="showPage('settings')">設定</button>
   </div>
   <div class="api-status">
@@ -732,10 +731,6 @@
     <div class="form-row">
       <label class="form-label">金額</label>
       <input class="form-input" type="number" id="editAmount">
-    </div>
-    <div class="form-row">
-      <label class="form-label">帳戶</label>
-      <select class="form-input" id="editAccount"></select>
     </div>
     <div class="form-row">
       <label class="form-label">備註</label>
@@ -949,7 +944,6 @@ function renderPage() {
     case 'trend':       renderTrend(); break;
     case 'requisition': renderRequisition(); break;
     case 'all':         renderAll(); break;
-    case 'accounts':    renderAccounts(); break;
     case 'settings':    renderSettings(); break;
   }
 }
@@ -958,7 +952,7 @@ function renderPage() {
 // ENTRY PAGE (快速記帳 / 批次記帳)
 // ============================================================
 let entryMode = 'quick';
-const quick = { amount: '', category: '', account: '', date: '', belongMonth: '', desc: '', note: '' }; // 切換單位或頁面時保留填到一半的內容
+const quick = { amount: '', category: '', date: '', belongMonth: '', desc: '', note: '' }; // 切換單位或頁面時保留填到一半的內容
 const quickLog = []; // 這次開啟後記的帳，最新在前
 
 function setEntryMode(mode) {
@@ -977,10 +971,6 @@ function entryModeTabs() {
 function renderQuick() {
   const cats = categories[currentUnit][currentType] || [];
   if (!cats.includes(quick.category)) quick.category = '';
-  if (!accounts.some(a => a.name === quick.account)) {
-    const last = localStorage.getItem('ds_last_account_' + currentUnit);
-    quick.account = accounts.some(a => a.name === last) ? last : '';
-  }
   if (!quick.date) setQuickDate(localDate(), false);
 
   document.getElementById('main').innerHTML = `
@@ -1004,10 +994,6 @@ function renderQuick() {
           <div class="form-row">
             <label class="form-label">類別</label>
             <select id="qCategory" onchange="quick.category=this.value"></select>
-          </div>
-          <div class="form-row">
-            <label class="form-label">帳戶</label>
-            <select id="qAccount" onchange="quick.account=this.value"></select>
           </div>
           <div class="form-row">
             <label class="form-label" for="qDate">付款日期</label>
@@ -1040,9 +1026,7 @@ function renderQuick() {
 
   // 沒選過就留空，避免沒注意時存成第一個類別
   document.getElementById('qCategory').replaceChildren(new Option('', ''), ...cats.map(c => new Option(c, c, false, c === quick.category)));
-  document.getElementById('qAccount').replaceChildren(new Option('', ''), ...accounts.map(a => new Option(a.name, a.name, false, a.name === quick.account)));
   chipSelect('qCategory');
-  chipSelect('qAccount');
   document.getElementById('qDesc').value = quick.desc;
   document.getElementById('qNote').value = quick.note;
   setQuickAmount(quick.amount);
@@ -1084,20 +1068,19 @@ function showQuickLog() {
 async function saveQuick() {
   const btn = document.getElementById('qSave');
   if (btn.disabled) return;
-  const missing = !quick.amount ? '請輸入金額' : !quick.category ? '請選類別' : !quick.account ? '請選帳戶' : !quick.belongMonth ? '請選歸屬月份' : '';
+  const missing = !quick.amount ? '請輸入金額' : !quick.category ? '請選類別' : !quick.belongMonth ? '請選歸屬月份' : '';
   if (missing) { toast(missing, 'err'); return; }
 
   const record = { unit: currentUnit, type: currentType, date: quick.date, belongMonth: quick.belongMonth, category: quick.category,
-    description: quick.desc, amount: Number(quick.amount), account: quick.account, note: quick.note };
+    description: quick.desc, amount: Number(quick.amount), account: '', note: quick.note };
   // 儲存中鎖住整頁，避免重複送出或中途改到內容
   const sidebar = document.querySelector('.sidebar'), main = document.getElementById('main');
   btn.disabled = true; btn.textContent = '儲存中...'; sidebar.inert = main.inert = true;
   try {
     const res = await api({ action: 'addRecords', records: [record] });
     if (!res.success) { toast(res.message || '儲存失敗', 'err'); return; }
-    localStorage.setItem('ds_last_account_' + record.unit, record.account);
     quickLog.unshift(`${UNIT_NAMES[record.unit]}　${record.type === 'income' ? '收入' : '支出'}　${record.category}　${fmt(record.amount)}　${record.date}　${record.description}`);
-    // 日期、帳戶留著，方便連續記；其他清空
+    // 日期留著，方便連續記；其他清空
     Object.assign(quick, { amount: '', category: '', desc: '', note: '', belongMonth: record.date.substring(0, 7) });
     renderQuick();
     toast(`已儲存 ${record.category} ${fmt(record.amount)}`, 'ok');
@@ -1146,10 +1129,6 @@ function renderDaily() {
       </div>
       <div class="daily-grid" id="dailyGrid"></div>
       <div id="dFee" style="margin-top:14px;max-width:720px;padding:12px 16px;background:var(--surface2);border-radius:var(--radius);font-size:18px"></div>
-      ${PAY_WAYS.map((way, i) => `<div class="form-row" style="margin-top:16px">
-        <label class="form-label">${way}收入算進哪個帳戶（會記住）</label>
-        <select id="dAccount${i}" onchange="localStorage.setItem('ds_daily_account_${i}_'+currentUnit,this.value)"></select>
-      </div>`).join('')}
       <button class="btn btn-primary daily-save" id="dSave" onclick="saveDaily()">全部儲存</button>
       <div class="quick-log" id="quickLog"></div>
     </div>
@@ -1180,11 +1159,6 @@ function renderDaily() {
   });
   grid.append(cell('合計'), ...PAY_WAYS.map((w, i) => Object.assign(cell('', 'num'), { id: 'dTotal' + i })));
 
-  PAY_WAYS.forEach((way, i) => {
-    const last = localStorage.getItem(`ds_daily_account_${i}_${currentUnit}`);
-    document.getElementById('dAccount' + i).replaceChildren(new Option('', ''), ...accounts.map(a => new Option(a.name, a.name, false, a.name === last)));
-    chipSelect('dAccount' + i);
-  });
   setDailyDate(daily.date);
   showQuickLog();
 }
@@ -1212,12 +1186,10 @@ async function saveDaily() {
   const unit = currentUnit, date = daily.date;
   const records = [];
   for (const [i, way] of PAY_WAYS.entries()) {
-    const account = document.getElementById('dAccount' + i).value;
     for (const category of dailyCats()) {
       const amount = daily.amounts[dailyKey(category, way)];
       if (!amount) continue;
-      if (!account) { toast(`請選${way}收入的帳戶`, 'err'); return; }
-      records.push({ unit, type: 'income', date, belongMonth: date.substring(0, 7), category, description: way, amount, account,
+      records.push({ unit, type: 'income', date, belongMonth: date.substring(0, 7), category, description: way, amount, account: '',
         note: i === 0 ? `今日收入（最快 ${cardSettleDate(date)} 入帳）` : '今日收入' });
     }
   }
@@ -1244,7 +1216,7 @@ async function saveDaily() {
     if (fee) {
       // 收入已經存好，手續費失敗只提醒補記，不能讓人整批重存
       const feeRes = await api({ action: 'addRecords', records: [{ unit, type: 'expense', date, belongMonth: date.substring(0, 7), category: FEE_CATEGORY,
-        description: `刷卡手續費 ${CARD_FEE_RATE * 100}%`, amount: fee, account: cards[0].account, note: '今日收入自動計算' }] }).catch(() => ({ success: false }));
+        description: `刷卡手續費 ${CARD_FEE_RATE * 100}%`, amount: fee, account: '', note: '今日收入自動計算' }] }).catch(() => ({ success: false }));
       if (!feeRes.success) { alert(`收入已經存好，請不要重存。\n但手續費 ${fmt(fee)} 沒有確認存到，請到明細的支出查看，沒有的話再補記一筆。`); return; }
       quickLog.unshift(`${UNIT_NAMES[unit]}　支出　${FEE_CATEGORY}　${fmt(fee)}　${date}`);
       showQuickLog();
@@ -1272,7 +1244,7 @@ function renderEntry() {
       </div>
       <div class="tbl-wrap">
       <div class="batch-header">
-        <span>付款日期</span><span>歸屬月份</span><span>類別</span><span>說明</span><span>金額</span><span>帳戶</span><span>備註</span><span></span>
+        <span>付款日期</span><span>歸屬月份</span><span>類別</span><span>說明</span><span>金額</span><span>備註</span><span></span>
       </div>
       <div class="batch-rows" id="batchRows"></div>
       </div>
@@ -1300,7 +1272,6 @@ function addBatchRow() {
   const thisMonth = today.substring(0, 7);
   const cats = categories[currentUnit][currentType] || [];
   const catOptions = cats.map(c => `<option>${c}</option>`).join('');
-  const accOptions = accounts.map(a => `<option>${a.name}</option>`).join('');
 
   const row = document.createElement('div');
   row.className = 'batch-row';
@@ -1310,7 +1281,6 @@ function addBatchRow() {
     <select>${catOptions}</select>
     <input type="text" placeholder="說明">
     <input type="number" placeholder="0" min="0">
-    <select>${accOptions}</select>
     <input type="text" placeholder="備註">
     <button class="del-row-btn" onclick="this.parentElement.remove()">×</button>
   `;
@@ -1343,12 +1313,11 @@ async function submitBatch() {
     const category    = inputs[2].value;
     const description = inputs[3].value;
     const amount      = parseFloat(inputs[4].value);
-    const account     = inputs[5].value;
-    const note        = inputs[6].value;
+    const note        = inputs[5].value;
 
     if (!date || !category || !amount || isNaN(amount) || amount <= 0) return;
 
-    records.push({ unit: currentUnit, type: currentType, date, belongMonth, category, description, amount, account, note });
+    records.push({ unit: currentUnit, type: currentType, date, belongMonth, category, description, amount, account: '', note });
   });
 
   if (records.length === 0) { toast('沒有可儲存的資料（請檢查日期、類別、金額）', 'err'); return; }
@@ -1397,8 +1366,7 @@ async function copyFromLastMonth() {
       Array.from(inputs[2].options).forEach(o => { if (o.value === r.category) o.selected = true; });
       inputs[3].value = r.description || '';
       inputs[4].value = r.amount;
-      Array.from(inputs[5].options).forEach(o => { if (o.value === r.account) o.selected = true; });
-      inputs[6].value = r.note || '';
+      inputs[5].value = r.note || '';
     });
 
     document.getElementById('batchMsg').textContent = '';
@@ -1406,53 +1374,6 @@ async function copyFromLastMonth() {
   } catch (e) {
     toast('載入失敗：' + e.message, 'err');
     document.getElementById('batchMsg').textContent = '';
-  }
-}
-
-// ============================================================
-// 帳戶餘額頁
-// ============================================================
-async function renderAccounts() {
-  const main = document.getElementById('main');
-  main.innerHTML = `
-    <div class="card">
-      <div class="card-title">帳戶餘額</div>
-      <div id="accountBalContent"><div class="loading"><div class="spinner"></div>計算中...</div></div>
-    </div>
-  `;
-  await loadAccountBalance();
-}
-
-async function loadAccountBalance() {
-  const content = document.getElementById('accountBalContent');
-  if (!content) return;
-  try {
-    const res = await api({ action: 'getAccountBalance' });
-    if (!res.success) { content.innerHTML = `<div class="empty">${res.message}</div>`; return; }
-
-    const balances = res.data;
-    const entries = Object.entries(balances);
-    if (entries.length === 0) { content.innerHTML = '<div class="empty">尚無帳戶資料</div>'; return; }
-
-    const totalBalance = entries.reduce((s, [, v]) => s + v, 0);
-
-    content.innerHTML = `
-      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin-bottom:20px">
-        ${entries.map(([name, bal]) => `
-          <div class="summary-card">
-            <div class="summary-label">${name}</div>
-            <div class="summary-value ${bal >= 0 ? 'income' : 'expense'}">${bal >= 0 ? '' : '-'}${fmt(Math.abs(bal))}</div>
-          </div>
-        `).join('')}
-      </div>
-      <div class="pl-net-bar">
-        <div class="pl-net-label">所有帳戶合計</div>
-        <div class="pl-net-value ${totalBalance >= 0 ? 'pos' : 'neg'}">${totalBalance >= 0 ? '' : '-'}${fmt(Math.abs(totalBalance))}</div>
-      </div>
-      <div style="margin-top:12px;font-size:17px;color:var(--text3)">※ 餘額 = 初始餘額 + 所有收入 − 所有支出（三個單位合計）</div>
-    `;
-  } catch (e) {
-    content.innerHTML = `<div class="empty">載入失敗：${e.message}</div>`;
   }
 }
 
@@ -1546,7 +1467,7 @@ async function loadLedger() {
       <div class="tbl-wrap">
         <table>
           <thead><tr>
-            <th>日期</th><th>類別</th><th>說明</th><th>帳戶</th><th style="text-align:right">金額</th><th>備註</th><th></th>
+            <th>日期</th><th>類別</th><th>說明</th><th style="text-align:right">金額</th><th>備註</th><th></th>
           </tr></thead>
           <tbody>
             ${pageRecords.map(r => `
@@ -1554,7 +1475,6 @@ async function loadLedger() {
                 <td style="font-family:var(--mono);white-space:nowrap">${r.date}</td>
                 <td><span class="tag">${r.category}</span></td>
                 <td>${r.description || ''}</td>
-                <td style="color:var(--text2)">${r.account || ''}</td>
                 <td class="${typeClass}" style="text-align:right;font-family:var(--mono)">${fmt(r.amount)}</td>
                 <td style="color:var(--text2)">${r.note || ''}</td>
                 <td style="white-space:nowrap">
@@ -1601,11 +1521,7 @@ function openEdit(id, type, record) {
   const cats = categories[currentUnit][type] || [];
   catSel.innerHTML = cats.map(c => `<option ${c===record.category?'selected':''}>${c}</option>`).join('');
 
-  const accSel = document.getElementById('editAccount');
-  accSel.innerHTML = accounts.map(a => `<option ${a.name===record.account?'selected':''}>${a.name}</option>`).join('');
-
   chipSelect('editCategory');
-  chipSelect('editAccount');
   document.getElementById('editModal').classList.add('show');
 }
 
@@ -1622,7 +1538,6 @@ async function saveEdit() {
     category: document.getElementById('editCategory').value,
     description: document.getElementById('editDesc').value,
     amount: parseFloat(document.getElementById('editAmount').value),
-    account: document.getElementById('editAccount').value,
     note: document.getElementById('editNote').value,
     unit: currentUnit
   };
@@ -1782,7 +1697,7 @@ function renderSettings() {
       ${renderCatSection('expense', '支出類別')}
     </div>
     <div class="card" style="margin-top:0" id="accountsCard">
-      <div class="card-title">帳戶管理</div>
+      <div class="card-title">請款單付款帳戶</div>
       <div id="accountsList"></div>
       <div class="add-cat-row" style="margin-top:8px">
         <input type="text" id="newAccountName" placeholder="新帳戶名稱">
