@@ -867,11 +867,20 @@ async function send(body) {
   return res.json();
 }
 
-async function api(body) {
-  if (!API_URL) return { success: false, message: '未設定 API_URL' };
-  const res = await send({ ...body, session });
-  if (res.code === 'AUTH') { setSession(''); showLogin(); }
-  return res;
+// 同樣的內容還在處理中又送一次（連按兩下），就共用第一次的結果，不重複寫入
+const inflight = {};
+function api(body) {
+  if (!API_URL) return Promise.resolve({ success: false, message: '未設定 API_URL' });
+  const key = JSON.stringify(body);
+  return inflight[key] ??= (async () => {
+    try {
+      const res = await send({ ...body, session });
+      if (res.code === 'AUTH') { setSession(''); showLogin(); }
+      return res;
+    } finally {
+      delete inflight[key];
+    }
+  })();
 }
 
 // ============================================================
@@ -2694,7 +2703,7 @@ async function confirmApprove() {
   const payDate = document.getElementById('approveDate').value;
   const account = document.getElementById('approveAccount').value;
   const btn = document.getElementById('approveBtn');
-  btn.disabled = true;
+  btn.disabled = true; btn.textContent = '核准中，請稍候...';
   try {
     const res = await api({ action: 'approveRequisition', id: approvingReqId, payDate, account });
     if (res.success) {
@@ -2703,9 +2712,12 @@ async function confirmApprove() {
       loadRequisitions(currentReqFilter);
     } else toast(res.message, 'err');
   } catch (e) {
-    toast('沒有收到回應，請重新整理確認狀態', 'err');
+    // 可能其實已經核准成功，關掉視窗重新載入狀態，不讓人直接再按一次
+    alert(`${approvingReqId} 沒有收到回應，可能已經核准了。\n請先看它的狀態，並到明細確認有沒有寫入，不要直接再核准一次。`);
+    closeApproveModal();
+    loadRequisitions(currentReqFilter);
   } finally {
-    btn.disabled = false;
+    btn.disabled = false; btn.textContent = '確認核准付款';
   }
 }
 
