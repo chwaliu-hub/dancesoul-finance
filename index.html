@@ -96,6 +96,10 @@
   .quick-date .form-input { width: auto; min-height: 46px; }
   .quick details { margin-bottom: 12px; }
   .quick summary { cursor: pointer; font-size: 18px; color: var(--text2); padding: 8px 0; }
+  .daily-grid { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(0, 1.4fr) minmax(0, 1.4fr); gap: 10px; align-items: center; max-width: 720px; font-size: 19px; }
+  .daily-grid .form-input { min-width: 0; min-height: 54px; font-size: 24px; font-weight: 700; text-align: right; }
+  .daily-grid .num { text-align: right; font-weight: 700; padding-right: 12px; }
+  .daily-save { width: 100%; max-width: 720px; min-height: 60px; font-size: 22px !important; font-weight: 700; margin-top: 16px; }
   .quick-log { border-top: 1px solid var(--border); padding-top: 14px; margin-top: 18px; }
   .quick-log div { padding: 6px 0; }
 
@@ -637,6 +641,7 @@
     .card { padding: 16px; }
     .quick, .home-grid, .pl-grid, .settings-grid, .summary-grid, .all-summary-grid { grid-template-columns: minmax(0, 1fr) !important; }
     .quick { grid-template-rows: none; gap: 20px; }
+    .type-btn { padding-left: 14px; padding-right: 14px; white-space: nowrap; }
     .quick-fields { grid-column: auto; grid-row: auto; }
     .add-cat-row { flex-wrap: wrap; }
     .card { overflow-wrap: anywhere; }
@@ -960,6 +965,7 @@ function setEntryMode(mode) {
 function entryModeTabs() {
   return `<div class="type-toggle">
     <button class="type-btn" ${entryMode==='quick'?'style="background:var(--accent);color:#fff"':''} onclick="setEntryMode('quick')">快速記帳</button>
+    <button class="type-btn" ${entryMode==='daily'?'style="background:var(--accent);color:#fff"':''} onclick="setEntryMode('daily')">今日收入</button>
     <button class="type-btn" ${entryMode==='batch'?'style="background:var(--accent);color:#fff"':''} onclick="setEntryMode('batch')">批次表格</button>
   </div>`;
 }
@@ -1099,8 +1105,158 @@ async function saveQuick() {
   }
 }
 
+// 今日收入：每個類別分刷卡、現金填總額，一次存完
+const PAY_WAYS = ['刷卡', '現金'];
+const CARD_FEE_RATE = 0.04;   // 刷卡手續費
+const CARD_SETTLE_DAYS = 20;  // 刷卡入帳工作天
+const FEE_CATEGORY = '手續費';
+const cardFee = cardTotal => (categories[currentUnit].expense || []).includes(FEE_CATEGORY) ? Math.round(cardTotal * CARD_FEE_RATE) : 0;
+
+// shortcut: 只跳過週六日、沒算國定假日，所以是最快日期；要精準時再接假日表
+function cardSettleDate(date) {
+  const [y, m, d] = date.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d));
+  for (let left = CARD_SETTLE_DAYS; left > 0;) {
+    t.setUTCDate(t.getUTCDate() + 1);
+    if (t.getUTCDay() % 6) left--;
+  }
+  return t.toISOString().substring(0, 10);
+}
+
+const daily = { date: '', amounts: {} }; // amounts 的鍵是「單位|類別|付款方式」，切換單位時保留
+const dailyKey = (cat, way) => `${currentUnit}|${cat}|${way}`;
+const dailyCats = () => [...new Set(categories[currentUnit].income || [])];
+
+function renderDaily() {
+  if (!daily.date) daily.date = localDate();
+  document.getElementById('main').innerHTML = `
+    <div class="card">
+      <div class="card-title">${UNIT_NAMES[currentUnit]} · 記帳</div>
+      ${entryModeTabs()}
+      <div class="form-row">
+        <label class="form-label" for="dDate">收款日期</label>
+        <div class="quick-date">
+          ${['今天','昨天','前天'].map((t, i) => `<button type="button" class="chip" data-date="${localDate(i)}" onclick="setDailyDate(this.dataset.date)">${t}</button>`).join('')}
+          <input class="form-input" type="date" id="dDate" onchange="setDailyDate(this.value)">
+        </div>
+      </div>
+      <div class="daily-grid" id="dailyGrid"></div>
+      <div id="dFee" style="margin-top:14px;max-width:720px;padding:12px 16px;background:var(--surface2);border-radius:var(--radius);font-size:18px"></div>
+      ${PAY_WAYS.map((way, i) => `<div class="form-row" style="margin-top:16px">
+        <label class="form-label">${way}收入算進哪個帳戶（會記住）</label>
+        <select id="dAccount${i}" onchange="localStorage.setItem('ds_daily_account_${i}_'+currentUnit,this.value)"></select>
+      </div>`).join('')}
+      <button class="btn btn-primary daily-save" id="dSave" onclick="saveDaily()">全部儲存</button>
+      <div class="quick-log" id="quickLog"></div>
+    </div>
+  `;
+
+  const cell = (text, cls = '') => Object.assign(document.createElement('div'), { textContent: text, className: cls });
+  const grid = document.getElementById('dailyGrid');
+  grid.append(cell(''), ...PAY_WAYS.map(w => cell(w, 'num')));
+  dailyCats().forEach(cat => {
+    grid.append(cell(cat));
+    PAY_WAYS.forEach(way => {
+      const key = dailyKey(cat, way);
+      const input = document.createElement('input');
+      input.className = 'form-input';
+      input.inputMode = 'numeric';
+      input.placeholder = '0';
+      input.autocomplete = 'off';
+      input.setAttribute('aria-label', `${cat} ${way}`);
+      const show = () => { input.value = daily.amounts[key] ? fmt(daily.amounts[key]) : ''; };
+      input.oninput = () => {
+        daily.amounts[key] = Number(input.value.replace(/\D/g, '').slice(0, 9));
+        show();
+        showDailyTotal();
+      };
+      show();
+      grid.append(input);
+    });
+  });
+  grid.append(cell('合計'), ...PAY_WAYS.map((w, i) => Object.assign(cell('', 'num'), { id: 'dTotal' + i })));
+
+  PAY_WAYS.forEach((way, i) => {
+    const last = localStorage.getItem(`ds_daily_account_${i}_${currentUnit}`);
+    document.getElementById('dAccount' + i).replaceChildren(new Option('', ''), ...accounts.map(a => new Option(a.name, a.name, false, a.name === last)));
+    chipSelect('dAccount' + i);
+  });
+  setDailyDate(daily.date);
+  showQuickLog();
+}
+
+function setDailyDate(date) {
+  if (date) daily.date = date;
+  document.getElementById('dDate').value = daily.date;
+  document.querySelectorAll('.quick-date .chip').forEach(c => c.classList.toggle('on', c.dataset.date === daily.date));
+  showDailyTotal();
+}
+
+function showDailyTotal() {
+  const sums = PAY_WAYS.map(way => dailyCats().reduce((t, cat) => t + (daily.amounts[dailyKey(cat, way)] || 0), 0));
+  sums.forEach((sum, i) => { document.getElementById('dTotal' + i).textContent = fmt(sum); });
+  const fee = cardFee(sums[0]);
+  document.getElementById('dFee').textContent = !(categories[currentUnit].expense || []).includes(FEE_CATEGORY)
+    ? `這個單位的支出沒有「${FEE_CATEGORY}」類別，不會自動記刷卡手續費`
+    : `刷卡手續費 ${CARD_FEE_RATE * 100}%：${fmt(fee)}（自動記一筆支出）　刷卡實收 ${fmt(sums[0] - fee)}，最快 ${cardSettleDate(daily.date)} 入帳`;
+  document.getElementById('dSave').textContent = `全部儲存（合計 ${fmt(sums[0] + sums[1])}）`;
+}
+
+async function saveDaily() {
+  const btn = document.getElementById('dSave');
+  if (btn.disabled) return;
+  const unit = currentUnit, date = daily.date;
+  const records = [];
+  for (const [i, way] of PAY_WAYS.entries()) {
+    const account = document.getElementById('dAccount' + i).value;
+    for (const category of dailyCats()) {
+      const amount = daily.amounts[dailyKey(category, way)];
+      if (!amount) continue;
+      if (!account) { toast(`請選${way}收入的帳戶`, 'err'); return; }
+      records.push({ unit, type: 'income', date, belongMonth: date.substring(0, 7), category, description: way, amount, account,
+        note: i === 0 ? `今日收入（最快 ${cardSettleDate(date)} 入帳）` : '今日收入' });
+    }
+  }
+  if (!records.length) { toast('請至少填一個金額', 'err'); return; }
+  const cards = records.filter(r => r.description === PAY_WAYS[0]);
+  const fee = cardFee(cards.reduce((t, r) => t + r.amount, 0));
+
+  const sidebar = document.querySelector('.sidebar'), main = document.getElementById('main');
+  btn.disabled = true; btn.textContent = '儲存中...'; sidebar.inert = main.inert = true;
+  let sending = false;
+  try {
+    // 同一天可能已由別人或別台裝置記過，先查再存
+    const old = await api({ action: 'getRecords', unit, type: 'income', year: Number(date.substring(0, 4)), month: Number(date.substring(5, 7)) });
+    if (!old.success) { toast(old.message || '無法確認這天有沒有記過，請再試一次', 'err'); return; }
+    const same = old.data.filter(r => r.date === date && (r.note || '').startsWith('今日收入'));
+    if (same.length && !confirm(`${date} 已經記過今日收入 ${same.length} 筆，合計 ${fmt(same.reduce((t, r) => t + Number(r.amount), 0))}。\n要再加記這次的金額嗎？`)) return;
+    sending = true;
+    const res = await api({ action: 'addRecords', records });
+    if (!res.success) { toast(res.message || '儲存失敗', 'err'); return; }
+    const total = records.reduce((t, r) => t + r.amount, 0);
+    quickLog.unshift(`${UNIT_NAMES[unit]}　今日收入　${records.length} 筆　${fmt(total)}　${date}`);
+    Object.keys(daily.amounts).forEach(k => { if (k.startsWith(unit + '|')) delete daily.amounts[k]; });
+    renderDaily();
+    if (fee) {
+      // 收入已經存好，手續費失敗只提醒補記，不能讓人整批重存
+      const feeRes = await api({ action: 'addRecords', records: [{ unit, type: 'expense', date, belongMonth: date.substring(0, 7), category: FEE_CATEGORY,
+        description: `刷卡手續費 ${CARD_FEE_RATE * 100}%`, amount: fee, account: cards[0].account, note: '今日收入自動計算' }] }).catch(() => ({ success: false }));
+      if (!feeRes.success) { alert(`收入已經存好，請不要重存。\n但手續費 ${fmt(fee)} 沒有確認存到，請到明細的支出查看，沒有的話再補記一筆。`); return; }
+      quickLog.unshift(`${UNIT_NAMES[unit]}　支出　${FEE_CATEGORY}　${fmt(fee)}　${date}`);
+      showQuickLog();
+    }
+    toast(`已儲存 ${records.length} 筆，合計 ${fmt(total)}${fee ? `，手續費 ${fmt(fee)}` : ''}`, 'ok');
+  } catch (e) {
+    toast(sending ? '沒有收到回應，請先到明細確認有沒有存到，再決定要不要重存' : '連線失敗，這次沒有存，請再試一次', 'err');
+  } finally {
+    btn.disabled = false; sidebar.inert = main.inert = false;
+    if (document.getElementById('dSave')) showDailyTotal();
+  }
+}
+
 function renderEntry() {
   if (entryMode === 'quick') return renderQuick();
+  if (entryMode === 'daily') return renderDaily();
   const main = document.getElementById('main');
   main.innerHTML = `
     <div class="card">
