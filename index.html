@@ -1586,6 +1586,15 @@ const sortExpense = cats => [...cats].sort((a, b) => expenseRank(a) - expenseRan
 const DIVIDEND = '股東分紅';
 // 退費記在支出（零用金付的），但損益表要從收入扣掉，不算支出
 const REFUND = '退費';
+// 收入列：退費緊接在堂票下面（沒有堂票就排最後）
+function refundAfterTicket(cats) {
+  if (!cats.includes(REFUND)) return cats;
+  const rest = cats.filter(c => c !== REFUND);
+  const at = rest.indexOf('堂票');
+  rest.splice(at < 0 ? rest.length : at + 1, 0, REFUND);
+  return rest;
+}
+const incomeLabel = cat => cat === REFUND ? '減：退費' : cat;
 function adjustSummary(s) {
   if ('dividend' in s) return; // 連按時兩次會拿到同一份資料，只拆一次
   s.dividend = s.expenseByCategory[DIVIDEND] || 0;
@@ -1623,8 +1632,8 @@ async function loadPL() {
     const d = res.data;
     adjustSummary(d);
 
-    const incomeRows = Object.entries(d.incomeByCategory).map(([cat, val]) =>
-      `<div class="pl-row"><span class="pl-cat">${cat}</span><span class="pl-val">${fmt(val)}</span></div>`
+    const incomeRows = refundAfterTicket(Object.keys(d.incomeByCategory)).map(cat =>
+      `<div class="pl-row"><span class="pl-cat">${incomeLabel(cat)}</span><span class="pl-val">${fmt(d.incomeByCategory[cat])}</span></div>`
     ).join('') || '<div class="pl-row" style="color:var(--text3)"><span>無資料</span></div>';
 
     const expenseRows = sortExpense(Object.keys(d.expenseByCategory)).map(cat =>
@@ -1715,10 +1724,12 @@ async function loadAll2() {
     const row = (cls, label, vals, show) => `<tr class="${cls}"><td>${label}</td>${vals.map(v => `<td>${v === '' ? '' : show(v)}</td>`).join('')}</tr>`;
     const plain = v => v ? fmt(v) : '—';
     // 各單位同名的類別放同一列；支出照科目順序，收入合計大的排前面
-    const catRows = key => [...new Set(units.flatMap(s => Object.keys(s[key])))]
-      .map(cat => { const v = units.map(s => s[key][cat] || 0); return [cat, sum(v), ...v]; })
-      .sort((a, b) => key === 'expenseByCategory' ? expenseRank(a[0]) - expenseRank(b[0]) : b[1] - a[1])
-      .map(([cat, ...v]) => row('', cat, v, plain)).join('') || '<tr><td colspan="5">無資料</td></tr>';
+    const catRows = key => {
+      const amount = cat => sum(units.map(s => s[key][cat] || 0));
+      const cats = [...new Set(units.flatMap(s => Object.keys(s[key])))];
+      const sorted = key === 'expenseByCategory' ? sortExpense(cats) : refundAfterTicket(cats.sort((a, b) => amount(b) - amount(a)));
+      return sorted.map(cat => row('', key === 'incomeByCategory' ? incomeLabel(cat) : cat, [amount(cat), ...units.map(s => s[key][cat] || 0)], plain)).join('') || '<tr><td colspan="5">無資料</td></tr>';
+    };
     const total = key => { const v = units.map(s => s[key]); return [sum(v), ...v]; };
 
     content.innerHTML = `
@@ -2129,13 +2140,13 @@ async function loadYearly() {
     }).join('');
 
     // 收入各科目列
-    const incCats = d.incomeCategories.concat(d.expenseCategories.includes(REFUND) && !d.incomeCategories.includes(REFUND) ? REFUND : []);
+    const incCats = refundAfterTicket(d.incomeCategories.concat(d.expenseCategories.includes(REFUND) && !d.incomeCategories.includes(REFUND) ? REFUND : []));
     const incRows = incCats.map(cat => {
       const cells = months.map(m => {
         const val = d.months[m].incomeByCategory[cat] || 0;
         return `<td style="text-align:right;padding:6px 10px;font-family:var(--mono);font-size:17px;color:${val?'var(--income-color)':'var(--text3)'};border-right:1px solid var(--border)">${val?fmt(val):'—'}</td>`;
       }).join('');
-      return `<tr><td style="padding:6px 12px;color:var(--text2);font-size:17px;border-right:1px solid var(--border);white-space:nowrap">${cat}</td>${cells}</tr>`;
+      return `<tr><td style="padding:6px 12px;color:var(--text2);font-size:17px;border-right:1px solid var(--border);white-space:nowrap">${incomeLabel(cat)}</td>${cells}</tr>`;
     }).join('');
 
     content.innerHTML = `
