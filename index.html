@@ -643,6 +643,7 @@
   .miss-list { margin-top: 18px; border-top: 2px solid var(--text); }
   .miss-list div { display: flex; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px dashed #cfc8b8; }
   .miss-list span:last-child { font-weight: 700; color: var(--expense-color); text-align: right; }
+  .hero-value.due-total { font-size: 38px; }
   .fill-list { display: grid; grid-template-columns: minmax(0, 1fr) 150px; align-items: center; max-width: 720px; border-top: 2px solid var(--text); margin-bottom: 18px; }
   .fill-list > * { margin: 0; }
   .fill-list label { display: flex; align-items: center; gap: 14px; padding: 12px 0; cursor: pointer; }
@@ -770,6 +771,10 @@
     <div class="form-row">
       <label class="form-label">金額</label>
       <input class="form-input" type="number" id="editAmount">
+    </div>
+    <div class="form-row" id="editDueRow">
+      <label class="form-label" for="editDue">還沒繳的話，填到期日（繳了就清空）</label>
+      <input class="form-input" type="date" id="editDue">
     </div>
     <div class="form-row">
       <label class="form-label">備註</label>
@@ -1004,7 +1009,14 @@ function renderPage() {
 // ENTRY PAGE (快速記帳 / 批次記帳)
 // ============================================================
 let entryMode = 'quick';
-const quick = { amount: '', category: '', date: '', belongMonth: '', desc: '', note: '' }; // 切換單位或頁面時保留填到一半的內容
+const quick = { amount: '', category: '', date: '', belongMonth: '', desc: '', note: '', due: '' }; // 切換單位或頁面時保留填到一半的內容
+// 還沒繳的帳單把到期日記在備註：「尚未繳，2026-12-28到期」；繳完改成「已繳」
+const DUE_RE = /(?:登帳時)?尚未繳，(\d{4}-\d{2}-\d{2})到期/;
+const dueOf = note => (DUE_RE.exec(note || '') || [])[1] || '';
+function withDue(note, due) {
+  const rest = (note || '').replace(DUE_RE, '').replace(/^・|・$/g, '');
+  return due ? [rest, `尚未繳，${due}到期`].filter(Boolean).join('・') : rest;
+}
 const quickLog = []; // 這次開啟後記的帳，最新在前
 
 function setEntryMode(mode) {
@@ -1058,12 +1070,16 @@ function renderQuick() {
             <label class="form-label" for="qDesc">說明（可不填）</label>
             <input class="form-input" type="text" id="qDesc" oninput="quick.desc=this.value">
           </div>
-          <details ${quick.note || quick.belongMonth !== quick.date.substring(0,7) ? 'open' : ''}>
-            <summary>更多：歸屬月份、備註</summary>
+          <details ${quick.note || quick.due || quick.belongMonth !== quick.date.substring(0,7) ? 'open' : ''}>
+            <summary>更多：歸屬月份、${currentType === 'expense' ? '還沒繳的到期日、' : ''}備註</summary>
             <div class="form-row">
               <label class="form-label" for="qBelong">歸屬月份（損益表用，預設同付款月份）</label>
               <input class="form-input" type="month" id="qBelong" onchange="quick.belongMonth=this.value">
             </div>
+            ${currentType === 'expense' ? `<div class="form-row">
+              <label class="form-label" for="qDue">還沒繳的話，填到期日（首頁會提醒）</label>
+              <input class="form-input" type="date" id="qDue" value="${quick.due}" onchange="quick.due=this.value">
+            </div>` : ''}
             <div class="form-row">
               <label class="form-label" for="qNote">備註</label>
               <input class="form-input" type="text" id="qNote" oninput="quick.note=this.value">
@@ -1124,7 +1140,7 @@ async function saveQuick() {
   if (missing) { toast(missing, 'err'); return; }
 
   const record = { unit: currentUnit, type: currentType, date: quick.date, belongMonth: quick.belongMonth, category: quick.category,
-    description: quick.desc, amount: Number(quick.amount), account: '', note: quick.note };
+    description: quick.desc, amount: Number(quick.amount), account: '', note: currentType === 'expense' ? withDue(quick.note, quick.due) : quick.note };
   // 儲存中鎖住整頁，避免重複送出或中途改到內容
   const sidebar = document.querySelector('.sidebar'), main = document.getElementById('main');
   btn.disabled = true; btn.textContent = '儲存中...'; sidebar.inert = main.inert = true;
@@ -1133,7 +1149,7 @@ async function saveQuick() {
     if (!res.success) { toast(res.message || '儲存失敗', 'err'); return; }
     quickLog.unshift(`${UNIT_NAMES[record.unit]}　${record.type === 'income' ? '收入' : '支出'}　${record.category}　${fmt(record.amount)}　${record.date}　${record.description}`);
     // 日期留著，方便連續記；其他清空
-    Object.assign(quick, { amount: '', category: '', desc: '', note: '', belongMonth: record.date.substring(0, 7) });
+    Object.assign(quick, { amount: '', category: '', desc: '', note: '', due: '', belongMonth: record.date.substring(0, 7) });
     renderQuick();
     toast(`已儲存 ${record.category} ${fmt(record.amount)}`, 'ok');
   } catch (e) {
@@ -1567,7 +1583,10 @@ function openEdit(id, type, record) {
   document.getElementById('editBelongMonth').value = record.belongMonth || record.date.substring(0,7);
   document.getElementById('editDesc').value = record.description || '';
   document.getElementById('editAmount').value = record.amount;
-  document.getElementById('editNote').value = record.note || '';
+  const due = type === 'expense' ? dueOf(record.note) : '';
+  document.getElementById('editDue').value = due;
+  document.getElementById('editDueRow').hidden = type !== 'expense';
+  document.getElementById('editNote').value = due ? withDue(record.note, '') : record.note || '';
 
   const catSel = document.getElementById('editCategory');
   const cats = categories[currentUnit][type] || [];
@@ -1590,7 +1609,7 @@ async function saveEdit() {
     category: document.getElementById('editCategory').value,
     description: document.getElementById('editDesc').value,
     amount: parseFloat(document.getElementById('editAmount').value),
-    note: document.getElementById('editNote').value,
+    note: editingRecord.type === 'expense' ? withDue(document.getElementById('editNote').value, document.getElementById('editDue').value) : document.getElementById('editNote').value,
     unit: currentUnit
   };
   const res = await api({ action: 'updateRecord', record: updated });
@@ -2147,6 +2166,10 @@ async function renderHome() {
           <div class="card-title">${mLabel} · 三單位損益</div>
           <div id="homeSummary"><div class="loading"><div class="spinner"></div>載入中...</div></div>
         </div>
+        <div class="card">
+          <div class="card-title">待繳帳單</div>
+          <div id="homeDue"><div class="loading"><div class="spinner"></div>載入中...</div></div>
+        </div>
         <div class="card" style="margin-top:0">
           <div class="card-title">提醒</div>
           <div id="homeAlerts"><div class="loading"><div class="spinner"></div>載入中...</div></div>
@@ -2176,7 +2199,7 @@ async function renderHome() {
   `;
 
   // 並行載入
-  await Promise.all([loadHomeSummary(y, m), loadHomeAlerts(), loadTodos()]);
+  await Promise.all([loadHomeSummary(y, m), loadHomeDue(), loadHomeAlerts(), loadTodos()]);
 }
 
 async function loadHomeSummary(y, m) {
@@ -2210,6 +2233,52 @@ async function loadHomeSummary(y, m) {
   } catch(e) {
     content.innerHTML = `<div class="empty">載入失敗</div>`;
   }
+}
+
+let dueBills = [];
+async function loadHomeDue() {
+  if (!document.getElementById('homeDue')) return;
+  try {
+    const y = new Date().getFullYear();
+    // 年底登的帳單可能隔年才到期，所以連去年的一起看
+    const results = await Promise.all(['STUDIO', 'CASE', 'BENSE'].flatMap(unit => [y - 1, y].map(year => api({ action: 'getRecords', unit, type: 'expense', year }))));
+    const bad = results.find(r => !r.success);
+    if (bad) throw new Error(bad.message);
+    dueBills = results.flatMap(r => r.data).filter(r => dueOf(r.note)).sort((a, b) => dueOf(a.note).localeCompare(dueOf(b.note)));
+    renderHomeDue();
+  } catch (e) {
+    const content = document.getElementById('homeDue');
+    if (content) content.innerHTML = `<div class="empty">載入失敗</div>`;
+  }
+}
+function renderHomeDue() {
+  const content = document.getElementById('homeDue');
+  if (!content) return;
+  const daysLeft = due => Math.round((new Date(due) - new Date(localDate())) / 864e5);
+  const label = n => n < 0 ? `已過期 ${-n} 天` : n === 0 ? '今天到期' : `剩 ${n} 天`;
+  content.innerHTML = !dueBills.length ? '<div class="hero-label">沒有待繳帳單 ✓</div>' : `
+    <div class="hero-value due-total">${fmt(dueBills.reduce((t, r) => t + Number(r.amount), 0))}</div>
+    <div class="unit-list">${dueBills.map((r, i) => {
+      const due = dueOf(r.note), n = daysLeft(due);
+      return `<div class="unit-row">
+        <div><b>${escFill(String(r.description || r.category))}　${fmt(r.amount)}</b>
+          <small><span>${UNIT_NAMES[r.unit].split('（')[0]}</span> <span>${Number(due.slice(5, 7))}/${Number(due.slice(8))} 到期</span> <span class="${n <= 3 ? 'neg' : ''}">${label(n)}</span></small></div>
+        <button class="btn" onclick="payBill(${i}, this)">已繳</button>
+      </div>`;
+    }).join('')}</div>`;
+}
+async function payBill(i, btn) {
+  const r = dueBills[i];
+  if (btn.disabled || !confirm(`${r.description || r.category} ${fmt(r.amount)} 已經繳了？\n付款日期會記成今天。`)) return;
+  document.querySelectorAll('#homeDue button').forEach(b => { b.disabled = true; });
+  try {
+    const res = await api({ action: 'updateRecord', record: { ...r, type: 'expense', date: localDate(), note: r.note.replace(DUE_RE, '已繳') } });
+    if (!res.success) throw new Error(res.message);
+    toast('已標記繳費', 'ok');
+  } catch (e) {
+    toast('沒有存成功，請再試一次', 'err');
+  }
+  await loadHomeDue();
 }
 
 async function loadHomeAlerts() {
