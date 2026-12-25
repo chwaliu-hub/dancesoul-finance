@@ -2166,7 +2166,7 @@ async function loadYearly() {
     const expRows = sortExpense(d.expenseCategories.filter(cat => cat !== DIVIDEND && cat !== REFUND)).map(cat => {
       const cells = months.map(m => {
         const val = d.months[m].expenseByCategory[cat] || 0;
-        return `<td style="text-align:right;padding:6px 10px;font-family:var(--mono);font-size:17px;color:${val?'var(--expense-color)':'var(--text3)'};border-right:1px solid var(--border)">${val?fmt(val):'—'}</td>`;
+        return `<td style="text-align:right;padding:6px 10px;font-family:var(--mono);font-size:17px;color:${val?'var(--text)':'var(--text3)'};border-right:1px solid var(--border)">${val?fmt(val):'—'}</td>`;
       }).join('');
       return `<tr><td style="padding:6px 12px;color:var(--text2);font-size:17px;border-right:1px solid var(--border);white-space:nowrap">${cat}</td>${cells}</tr>`;
     }).join('');
@@ -2176,7 +2176,7 @@ async function loadYearly() {
     const incRows = incCats.map(cat => {
       const cells = months.map(m => {
         const val = d.months[m].incomeByCategory[cat] || 0;
-        return `<td style="text-align:right;padding:6px 10px;font-family:var(--mono);font-size:17px;color:${val?'var(--income-color)':'var(--text3)'};border-right:1px solid var(--border)">${val?fmt(val):'—'}</td>`;
+        return `<td style="text-align:right;padding:6px 10px;font-family:var(--mono);font-size:17px;color:${val?'var(--text)':'var(--text3)'};border-right:1px solid var(--border)">${val?fmt(val):'—'}</td>`;
       }).join('');
       return `<tr><td style="padding:6px 12px;color:var(--text2);font-size:17px;border-right:1px solid var(--border);white-space:nowrap">${incomeLabel(cat)}</td>${cells}</tr>`;
     }).join('');
@@ -2191,13 +2191,13 @@ async function loadYearly() {
             </tr>
           </thead>
           <tbody>
-            <tr style="background:#eaf5ee">
-              <td style="padding:8px 12px;font-size:18px;color:var(--income-color);font-family:var(--mono);letter-spacing:0.08em;border-right:1px solid var(--border)">▸ 收入</td>
+            <tr style="border-bottom:2px solid var(--text)">
+              <td style="padding:8px 12px;font-size:20px;color:var(--text);font-weight:700;font-family:var(--mono);border-right:1px solid var(--border)">收入</td>
               ${months.map(()=>`<td style="border-right:1px solid var(--border)"></td>`).join('')}
             </tr>
             ${incRows}
-            <tr style="background:#fdecea">
-              <td style="padding:8px 12px;font-size:18px;color:var(--expense-color);font-family:var(--mono);letter-spacing:0.08em;border-right:1px solid var(--border)">▸ 支出</td>
+            <tr style="border-bottom:2px solid var(--text)">
+              <td style="padding:8px 12px;font-size:20px;color:var(--text);font-weight:700;font-family:var(--mono);border-right:1px solid var(--border)">支出</td>
               ${months.map(()=>`<td style="border-right:1px solid var(--border)"></td>`).join('')}
             </tr>
             ${expRows}
