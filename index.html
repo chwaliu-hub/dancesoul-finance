@@ -1583,6 +1583,29 @@ function updatePLMonth(val) {
   loadPL();
 }
 
+// 股東分紅是把賺到的錢分出去，不是營運支出：從支出和淨損益拿出來，另外列一項
+const DIVIDEND = '股東分紅';
+function splitDividend(s) {
+  if ('dividend' in s) return; // 連按時兩次會拿到同一份資料，只拆一次
+  s.dividend = s.expenseByCategory[DIVIDEND] || 0;
+  delete s.expenseByCategory[DIVIDEND];
+  s.totalExpense -= s.dividend;
+  s.netProfit += s.dividend;
+}
+function splitAllDividend(d) {
+  if ('dividend' in d) return;
+  Object.values(d.summaries).forEach(splitDividend);
+  d.dividend = Object.values(d.summaries).reduce((t, s) => t + s.dividend, 0);
+  d.grandExpense -= d.dividend;
+  d.grandNet += d.dividend;
+}
+// 有分紅才顯示：分紅金額、分紅後剩餘
+function dividendRows(dividend, net) {
+  if (!dividend) return '';
+  return `<div class="pl-row"><span class="pl-cat">${DIVIDEND}（不算支出）</span><span class="pl-val">${fmt(dividend)}</span></div>
+      <div class="pl-row"><span class="pl-cat">分紅後剩餘</span><span class="pl-val">${fmt(net - dividend)}</span></div>`;
+}
+
 async function loadPL() {
   const content = document.getElementById('plContent');
   if (!content) return;
@@ -1590,6 +1613,7 @@ async function loadPL() {
     const res = await api({ action: 'getSummary', unit: currentUnit, year: currentYear, month: currentMonth });
     if (!res.success) { content.innerHTML = `<div class="empty">${res.message}</div>`; return; }
     const d = res.data;
+    splitDividend(d);
 
     const incomeRows = Object.entries(d.incomeByCategory).map(([cat, val]) =>
       `<div class="pl-row"><span class="pl-cat">${cat}</span><span class="pl-val">${fmt(val)}</span></div>`
@@ -1618,6 +1642,7 @@ async function loadPL() {
         <div class="pl-net-label">${currentYear}年${currentMonth}月 · 淨損益</div>
         <div class="pl-net-value ${netClass}">${d.netProfit >= 0 ? '+' : ''}${fmt(d.netProfit)}</div>
       </div>
+      ${dividendRows(d.dividend, d.netProfit)}
     `;
   } catch (e) {
     content.innerHTML = `<div class="empty">載入失敗：${e.message}</div>`;
@@ -1659,6 +1684,7 @@ async function loadAll2() {
     const res = await api({ action: 'getAllSummary', year: currentYear, month: currentMonth });
     if (!res.success) { content.innerHTML = `<div class="empty">${res.message}</div>`; return; }
     const d = res.data;
+    splitAllDividend(d);
 
     const unitCards = ['STUDIO','CASE','BENSE'].map(u => {
       const s = d.summaries[u];
@@ -1672,6 +1698,7 @@ async function loadAll2() {
             <span>淨損益</span>
             <span class="pl-val" style="color:${s.netProfit>=0?'var(--income-color)':'var(--expense-color)'}">${s.netProfit>=0?'+':''}${fmt(s.netProfit)}</span>
           </div>
+          ${dividendRows(s.dividend, s.netProfit)}
         </div>
       `;
     }).join('');
@@ -1689,6 +1716,7 @@ async function loadAll2() {
         </div>
         <div class="pl-net-value ${grandNetClass}">${d.grandNet>=0?'+':''}${fmt(d.grandNet)}</div>
       </div>
+      ${dividendRows(d.dividend, d.grandNet)}
     `;
   } catch (e) {
     content.innerHTML = `<div class="empty">載入失敗：${e.message}</div>`;
@@ -1859,6 +1887,7 @@ async function loadHomeSummary(y, m) {
     const res = await api({ action: 'getAllSummary', year: y, month: m });
     if (!res.success) { content.innerHTML = `<div class="empty">${res.message}</div>`; return; }
     const d = res.data;
+    splitAllDividend(d);
 
     content.innerHTML = `
       <div style="display:flex;flex-direction:column;gap:8px">
@@ -1881,6 +1910,7 @@ async function loadHomeSummary(y, m) {
           <span style="font-size:17px;color:var(--text2)">三單位合計淨損益</span>
           <span style="font-family:var(--mono);font-size:18px;font-weight:700;color:${d.grandNet>=0?'var(--income-color)':'var(--expense-color)'}">${d.grandNet>=0?'+':''}${fmt(d.grandNet)}</span>
         </div>
+        <div style="padding:0 14px">${dividendRows(d.dividend, d.grandNet)}</div>
       </div>
     `;
   } catch(e) {
@@ -2055,6 +2085,7 @@ async function loadYearly() {
     if (!res.success) { content.innerHTML = `<div class="empty">${res.message}</div>`; return; }
     const d = res.data;
     const months = Array.from({length:12},(_,i)=>i+1);
+    months.forEach(m => splitDividend(d.months[m]));
     const mLabels = ['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'];
 
     // 摘要列
@@ -2069,8 +2100,14 @@ async function loadYearly() {
         </td>`;
     }).join('');
 
+    // 股東分紅列（這一年有分紅才顯示）
+    const divRow = months.some(m => d.months[m].dividend) ? `<tr><td style="padding:8px 12px;font-size:17px;color:var(--text2);border-right:1px solid var(--border);white-space:nowrap">${DIVIDEND}（不算支出）</td>${months.map(m => {
+      const val = d.months[m].dividend;
+      return `<td style="text-align:right;padding:6px 10px;font-family:var(--mono);font-size:17px;border-right:1px solid var(--border)">${val ? fmt(val) : '—'}</td>`;
+    }).join('')}</tr>` : '';
+
     // 支出各科目列
-    const expRows = d.expenseCategories.map(cat => {
+    const expRows = d.expenseCategories.filter(cat => cat !== DIVIDEND).map(cat => {
       const cells = months.map(m => {
         const val = d.months[m].expenseByCategory[cat] || 0;
         return `<td style="text-align:right;padding:6px 10px;font-family:var(--mono);font-size:17px;color:${val?'var(--expense-color)':'var(--text3)'};border-right:1px solid var(--border)">${val?fmt(val):'—'}</td>`;
@@ -2111,6 +2148,7 @@ async function loadYearly() {
               <td style="padding:8px 12px;font-size:17px;font-weight:700;border-right:1px solid var(--border)">月淨損益</td>
               ${summaryRow}
             </tr>
+            ${divRow}
           </tbody>
         </table>
       </div>
