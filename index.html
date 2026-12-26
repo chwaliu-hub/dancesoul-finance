@@ -410,7 +410,7 @@
   .all-pl th:first-child, .all-pl td:first-child { text-align: left; }
   .all-pl tr:not(.sec):not(.net) > :first-child { position: sticky; left: 0; background: var(--surface); }
   .all-pl .net td:first-child { position: sticky; left: 0; }
-  .all-pl td:nth-child(2), .all-pl .sum td, .all-pl .net td { font-weight: 700; }
+  .all-pl td:last-child, .all-pl .sum td, .all-pl .net td { font-weight: 700; }
   .all-pl .sec td { text-align: left; font-weight: 700; }
   .all-pl .sec.income td { background: #eaf5ee; color: var(--income-color); }
   .all-pl .sec.expense td { background: #fdecea; color: var(--expense-color); }
@@ -2186,13 +2186,13 @@ async function loadAll2() {
       const amount = cat => sum(units.map(s => s[key][cat] || 0));
       const cats = [...new Set(units.flatMap(s => Object.keys(s[key])))];
       const sorted = key === 'expenseByCategory' ? sortExpense(cats) : refundAfterTicket(cats.sort((a, b) => amount(b) - amount(a)));
-      return sorted.map(cat => row('', key === 'incomeByCategory' ? incomeLabel(cat) : cat, [amount(cat), ...units.map(s => s[key][cat] || 0)], plain)).join('') || '<tr><td colspan="5">無資料</td></tr>';
+      return sorted.map(cat => row('', key === 'incomeByCategory' ? incomeLabel(cat) : cat, [...units.map(s => s[key][cat] || 0), amount(cat)], plain)).join('') || '<tr><td colspan="5">無資料</td></tr>';
     };
-    const total = key => { const v = units.map(s => s[key]); return [sum(v), ...v]; };
+    const total = key => { const v = units.map(s => s[key]); return [...v, sum(v)]; };
 
     content.innerHTML = `
       <div class="tbl-wrap"><table class="all-pl">
-        <thead><tr><th>${year}年${wholeYear ? '全年' : month + '月'}</th><th>三單位合計</th><th>舞蹈教室</th><th>CASE</th><th>本勢娛樂</th></tr></thead>
+        <thead><tr><th>${year}年${wholeYear ? '全年' : month + '月'}</th><th>舞蹈教室</th><th>CASE</th><th>本勢娛樂</th><th>三單位合計</th></tr></thead>
         <tbody>
           <tr class="sec income"><td colspan="5">收入</td></tr>
           ${catRows('incomeByCategory')}
@@ -2201,8 +2201,8 @@ async function loadAll2() {
           ${catRows('expenseByCategory')}
           ${row('sum', '支出合計', total('totalExpense'), fmt)}
           ${row('net', '淨損益', total('netProfit'), signed)}
-          ${row('', '股東分紅', [d.dividend, '', '', ''], plain)}
-          ${row('net', '分紅後剩餘', [d.grandNet - d.dividend, '', '', ''], signed)}
+          ${row('', '股東分紅', ['', '', '', d.dividend], plain)}
+          ${row('net', '分紅後剩餘', ['', '', '', d.grandNet - d.dividend], signed)}
         </tbody>
       </table></div>
     `;
