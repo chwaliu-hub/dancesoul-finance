@@ -1473,6 +1473,8 @@ async function exportCSV() {
 // ============================================================
 // LEDGER PAGE
 // ============================================================
+let ledgerWholeYear = false; // 明細：false＝單月，true＝全年（照付款日期）
+
 async function renderLedger() {
   const main = document.getElementById('main');
   const ym = `${currentYear}-${String(currentMonth).padStart(2,'0')}`;
@@ -1483,11 +1485,13 @@ async function renderLedger() {
       <div class="month-row">
         <label>月份</label>
         <input type="month" max="9999-12" value="${ym}" id="ledgerMonth" onchange="updateLedgerMonth(this.value)">
+        <button class="btn ${ledgerWholeYear?'':'btn-primary'}" onclick="setLedgerPeriod(false)">單月</button>
+        <button class="btn ${ledgerWholeYear?'btn-primary':''}" onclick="setLedgerPeriod(true)">全年</button>
         <div class="type-toggle" style="margin-bottom:0">
           <button class="type-btn ${currentType==='income'?'active income':''}" onclick="setLedgerType('income')">收入</button>
           <button class="type-btn ${currentType==='expense'?'active expense':''}" onclick="setLedgerType('expense')">支出</button>
         </div>
-        <button class="btn" onclick="exportCSV()" style="margin-left:auto">匯出 CSV</button>
+        ${ledgerWholeYear ? '' : '<button class="btn" onclick="exportCSV()" style="margin-left:auto">匯出 CSV</button>'}
       </div>
       <div id="ledgerContent"><div class="loading"><div class="spinner"></div>載入中...</div></div>
     </div>
@@ -1496,7 +1500,14 @@ async function renderLedger() {
   await loadLedger();
 }
 
+function setLedgerPeriod(wholeYear) {
+  ledgerWholeYear = wholeYear;
+  ledgerPage = 1;
+  renderLedger();
+}
+
 function updateLedgerMonth(val) {
+  if (!val) return;
   const [y, m] = val.split('-');
   currentYear = parseInt(y);
   currentMonth = parseInt(m);
@@ -1514,12 +1525,17 @@ async function loadLedger() {
   const content = document.getElementById('ledgerContent');
   if (!content) return;
 
+  const query = { action: 'getRecords', unit: currentUnit, type: currentType, year: currentYear, ...(ledgerWholeYear ? {} : { month: currentMonth }) };
+  const wholeYear = ledgerWholeYear;
+  // 載入中又換了條件，就不要用舊的結果蓋掉新的
+  const stale = () => !content.isConnected || query.year !== currentYear || (!wholeYear && query.month !== currentMonth);
   try {
-    const res = await api({ action: 'getRecords', unit: currentUnit, type: currentType, year: currentYear, month: currentMonth });
+    const res = await api(query);
+    if (stale()) return;
     if (!res.success) { content.innerHTML = `<div class="empty">${res.message}</div>`; return; }
 
     const records = res.data;
-    if (records.length === 0) { content.innerHTML = '<div class="empty">這個月份沒有資料</div>'; return; }
+    if (records.length === 0) { content.innerHTML = `<div class="empty">${wholeYear ? '這一年' : '這個月份'}沒有資料</div>`; return; }
 
     const totalPages = Math.ceil(records.length / PAGE_SIZE);
     const pageRecords = records.slice((ledgerPage - 1) * PAGE_SIZE, ledgerPage * PAGE_SIZE);
@@ -1529,7 +1545,7 @@ async function loadLedger() {
 
     content.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-        <div style="font-size:17px;color:var(--text2)">共 <b style="color:var(--text)">${records.length}</b> 筆</div>
+        <div style="font-size:17px;color:var(--text2)">${wholeYear ? `${query.year} 年全年，` : ''}共 <b style="color:var(--text)">${records.length}</b> 筆</div>
         <div style="font-family:var(--mono);font-size:17px" class="${typeClass}">合計：${fmt(totalAmount)}</div>
       </div>
       <div class="tbl-wrap">
