@@ -302,6 +302,9 @@
 
   /* ── TABLE ── */
   .tbl-wrap { overflow-x: auto; }
+  tr[data-cat] { cursor: pointer; }
+  tr[data-cat]:hover td { background: var(--surface2); }
+  #catYear, #catSelect, #catKeyword { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); padding: 8px 12px; font: inherit; font-size: 18px; max-width: 100%; }
 
   table {
     width: 100%;
@@ -728,6 +731,7 @@
     <button class="nav-btn active" data-page="home" onclick="showPage('home')">首頁</button>
     <button class="nav-btn" data-page="entry" onclick="showPage('entry')">記帳</button>
     <button class="nav-btn" data-page="ledger" onclick="showPage('ledger')">明細</button>
+    <button class="nav-btn" data-page="category" onclick="showPage('category')">科目查詢</button>
     <button class="nav-btn" data-page="pl" onclick="showPage('pl')">損益表</button>
     <button class="nav-btn" data-page="yearly" onclick="showPage('yearly')">年度報表</button>
     <button class="nav-btn" data-page="trend" onclick="showPage('trend')">趨勢圖</button>
@@ -862,7 +866,7 @@ async function startApp() {
   await loadAll();
   if (!session) return;
   // 登入過期後重新登入時，只重新整理純檢視的頁面，避免填到一半的資料消失
-  const viewOnly = ['home', 'ledger', 'pl', 'yearly', 'trend', 'all', 'missing'].includes(currentPage);
+  const viewOnly = ['home', 'ledger', 'category', 'pl', 'yearly', 'trend', 'all', 'missing'].includes(currentPage);
   if (!appStarted || (viewOnly && !document.querySelector('.modal-overlay.show'))) showPage(currentPage);
   appStarted = true;
 }
@@ -1007,6 +1011,7 @@ function renderPage() {
     case 'home':        renderHome(); break;
     case 'entry':       renderEntry(); break;
     case 'ledger':      renderLedger(); break;
+    case 'category':    renderCategory(); break;
     case 'pl':          renderPL(); break;
     case 'yearly':      renderYearly(); break;
     case 'trend':       renderTrend(); break;
@@ -1460,6 +1465,45 @@ async function copyFromLastMonth() {
 // ============================================================
 // CSV 匯出
 // ============================================================
+function downloadCSV(csv, name) {
+  // 加 BOM 讓 Excel 正確開啟中文
+  const url = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${name}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// 報表匯出：直接讀畫面上的報表，數字和看到的一定相同
+function reportRows(content) {
+  const value = el => {
+    const text = el.innerText.trim().replace(/\s+/g, ' ');
+    if (text === '—') return '';
+    const number = text.replace(/,/g, '');
+    return /^[+-]?\d+$/.test(number) ? String(Number(number)) : text;
+  };
+  if (content.querySelector('table')) return [...content.querySelectorAll('tr')].flatMap(tr => {
+    const cells = [...tr.cells];
+    const stacked = cells.some(c => c.querySelectorAll('div').length === 3); // 年度報表最後一列：一格裡有收入、支出、淨損益
+    return stacked ? ['收入合計', '支出合計', '淨損益'].map((label, i) => [label, ...cells.slice(1).map(c => value(c.querySelectorAll('div')[i]))]) : [cells.map(value)];
+  });
+  return [...content.querySelectorAll('.pl-section-title, .pl-row, .pl-total, .pl-net-bar')].map(el => el.children.length ? [...el.children].map(value) : [value(el).replace(/ /g, '')]);
+}
+
+function exportReport(contentId) {
+  const title = {
+    plContent: () => `${UNIT_NAMES[currentUnit]} 損益表 ${currentYear}年${currentMonth}月`,
+    allContent: () => `三單位整合損益表 ${currentYear}年${allWholeYear ? '全年' : currentMonth + '月'}`,
+    yearlyContent: () => `${UNIT_NAMES[currentUnit]} 年度報表 ${document.getElementById('yearlyYear').value}年`
+  }[contentId]();
+  const content = document.getElementById(contentId);
+  if (!content.querySelector('table, .pl-grid')) { toast('報表還沒載入好', 'err'); return; }
+  const rows = [[title], ...reportRows(content)];
+  downloadCSV(rows.map(r => r.map(v => `"${v.replace(/"/g, '""')}"`).join(',')).join('\r\n'), `DanceSoul_${title.replace(/\s+/g, '_')}`);
+  toast('已匯出，可用 Excel 開啟', 'ok');
+}
+
 async function exportCSV() {
   const ym = `${currentYear}年${currentMonth}月`;
   toast('準備匯出...', '');
@@ -1467,19 +1511,111 @@ async function exportCSV() {
     const res = await api({ action: 'exportCSV', unit: currentUnit, year: currentYear, month: currentMonth });
     if (!res.success) { toast(res.message, 'err'); return; }
 
-    // 加 BOM 讓 Excel 正確開啟中文
-    const bom = '\uFEFF';
-    const blob = new Blob([bom + res.data], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `DanceSoul_${UNIT_NAMES[currentUnit]}_${ym}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadCSV(res.data, `DanceSoul_${UNIT_NAMES[currentUnit]}_${ym}`);
     toast(`已匯出 ${ym} CSV`, 'ok');
   } catch (e) {
     toast('匯出失敗：' + e.message, 'err');
   }
+}
+
+// ============================================================
+// 科目查詢：選科目或輸入關鍵字，看整年每一筆（照歸屬月份，數字和年度報表對得起來）
+// ============================================================
+const catQuery = { year: 0, type: '', category: '', month: 0, keyword: '' };
+let catRecords = [];
+
+// 從年度報表點數字過來
+function openCategory(type, category, month, year) {
+  Object.assign(catQuery, { year, type, category, month, keyword: '' });
+  showPage('category');
+}
+
+async function fetchCategoryRecords(unit, year) {
+  // 後端照付款日期篩年度；可能前一年先付或隔年才付，所以前後各多抓一年，再用歸屬月份篩
+  const types = ['income', 'expense'];
+  const results = await Promise.all(types.flatMap(type => [year - 1, year, year + 1].map(y => api({ action: 'getRecords', unit, type, year: y }))));
+  const bad = results.find(r => !r.success);
+  if (bad) throw new Error(bad.message);
+  return results.flatMap((r, i) => r.data.map(d => ({ ...d, type: types[Math.floor(i / 3)] })))
+    .filter(r => String(r.belongMonth).startsWith(`${year}-`))
+    .sort((a, b) => a.belongMonth.localeCompare(b.belongMonth) || String(a.date).localeCompare(String(b.date)));
+}
+
+async function renderCategory() {
+  const year = catQuery.year ||= currentYear, unit = currentUnit;
+  document.getElementById('main').innerHTML = `
+    <div class="card">
+      <div class="card-title">${UNIT_NAMES[unit]} · 科目查詢</div>
+      <div class="month-row" style="flex-wrap:wrap">
+        <select id="catYear" aria-label="年度" onchange="catQuery.year=Number(this.value);catQuery.month=0;renderCategory()">
+          ${YEARS.map(y => `<option ${y===year?'selected':''}>${y}</option>`).join('')}
+        </select>
+        <select id="catSelect" aria-label="科目" onchange="pickCategory(this.value)"><option>載入中...</option></select>
+        <input type="search" id="catKeyword" aria-label="關鍵字" placeholder="關鍵字，例：夏令營" style="flex:1;min-width:200px" oninput="catQuery.keyword=this.value.trim();catQuery.month=0;renderCategoryResult()">
+      </div>
+      <div id="catContent"><div class="loading"><div class="spinner"></div>載入中...</div></div>
+    </div>`;
+  document.getElementById('catKeyword').value = catQuery.keyword;
+  const content = document.getElementById('catContent');
+  try {
+    const records = await fetchCategoryRecords(unit, year);
+    if (!content.isConnected) return; // 載入中又換了年度或單位
+    catRecords = records;
+    const names = type => [...new Set(records.filter(r => r.type === type).map(r => r.category))];
+    const lists = { income: refundAfterTicket(names('income')), expense: sortExpense(names('expense')) };
+    if (catQuery.category && !lists[catQuery.type].includes(catQuery.category)) Object.assign(catQuery, { type: '', category: '', month: 0 });
+    const group = (type, label) => `<optgroup label="${label}">${lists[type].map(c =>
+      `<option value="${type}|${escFill(c)}" ${type===catQuery.type&&c===catQuery.category?'selected':''}>${escFill(c)}</option>`).join('')}</optgroup>`;
+    document.getElementById('catSelect').innerHTML = `<option value="">全部科目</option>${group('income', '收入')}${group('expense', '支出')}`;
+    renderCategoryResult();
+  } catch (e) {
+    content.innerHTML = `<div class="empty">載入失敗：${escFill(e.message)}</div>`;
+  }
+}
+
+function pickCategory(value) {
+  const at = value.indexOf('|');
+  Object.assign(catQuery, { type: value.slice(0, Math.max(at, 0)), category: at < 0 ? '' : value.slice(at + 1), month: 0 });
+  renderCategoryResult();
+}
+
+function setCategoryMonth(month) {
+  catQuery.month = catQuery.month === month ? 0 : month;
+  renderCategoryResult();
+}
+
+function renderCategoryResult() {
+  const content = document.getElementById('catContent');
+  const { type, category, month, keyword } = catQuery;
+  if (!category && !keyword) { content.innerHTML = '<div class="empty">請選科目，或輸入關鍵字</div>'; return; }
+  const inYear = catRecords.filter(r => (!category || (r.type === type && r.category === category))
+    && (!keyword || `${r.category} ${r.description}`.toLowerCase().includes(keyword.toLowerCase())));
+  if (!inYear.length) { content.innerHTML = '<div class="empty">沒有符合的資料</div>'; return; }
+  const monthOf = r => Number(r.belongMonth.slice(5, 7));
+  const list = month ? inYear.filter(r => monthOf(r) === month) : inYear;
+  const total = (rows, t) => rows.filter(r => r.type === t).reduce((s, r) => s + Number(r.amount), 0);
+  const has = t => inYear.some(r => r.type === t);
+  const totals = rows => [['income', '收入'], ['expense', '支出']].filter(([t]) => has(t))
+    .map(([t, label]) => `<span class="amount-${t}">${has('income') && has('expense') ? label + ' ' : ''}${fmt(total(rows, t))}</span>`).join('　');
+  const months = [...new Set(inYear.map(monthOf))].sort((a, b) => a - b);
+  content.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+      <div style="font-size:18px;color:var(--text2)">${catQuery.year} 年${month ? ` ${month} 月` : '全年'}，共 <b style="color:var(--text)">${list.length}</b> 筆</div>
+      <div id="catTotal" style="font-family:var(--mono);font-size:24px;font-weight:700">${totals(list)}</div>
+    </div>
+    <div class="chips" style="margin-bottom:14px">${months.map(m =>
+      `<button type="button" class="chip ${m===month?'on':''}" aria-pressed="${m===month}" onclick="setCategoryMonth(${m})">${m}月　${totals(inYear.filter(r => monthOf(r) === m)).replace(/ class="[^"]*"/g, '')}</button>`).join('')}</div>
+    <div class="tbl-wrap"><table>
+      <thead><tr><th style="white-space:nowrap">歸屬</th><th>付款日</th><th style="text-align:right">金額</th>${category ? '' : '<th>科目</th>'}<th>說明</th><th>備註</th></tr></thead>
+      <tbody>${list.map(r => `<tr>
+        <td style="white-space:nowrap">${monthOf(r)}月</td>
+        <td style="font-family:var(--mono);white-space:nowrap">${r.date}</td>
+        <td class="amount-${r.type}" style="text-align:right;font-family:var(--mono)">${fmt(r.amount)}</td>
+        ${category ? '' : `<td><span class="tag">${escFill(r.category)}</span></td>`}
+        <td>${escFill(String(r.description || ''))}</td>
+        <td style="color:var(--text2)">${escFill(String(r.note || ''))}</td>
+      </tr>`).join('')}</tbody>
+    </table></div>`;
 }
 
 // ============================================================
@@ -1659,6 +1795,7 @@ async function renderPL() {
         <label>月份</label>
         <input type="month" max="9999-12" value="${ym}" id="plMonth" onchange="updatePLMonth(this.value)">
         <button class="btn" onclick="loadPL()">重新整理</button>
+        <button class="btn" onclick="exportReport('plContent')" style="margin-left:auto">匯出 Excel</button>
       </div>
       <div id="plContent"><div class="loading"><div class="spinner"></div>載入中...</div></div>
     </div>
@@ -2002,6 +2139,7 @@ async function renderAll() {
         <input type="month" max="9999-12" value="${ym}" id="allMonth" onchange="updateAllMonth(this.value)">
         <button class="btn" id="allMonthBtn" onclick="setAllPeriod(false)">單月</button>
         <button class="btn" id="allYearBtn" onclick="setAllPeriod(true)">全年</button>
+        <button class="btn" onclick="exportReport('allContent')" style="margin-left:auto">匯出 Excel</button>
       </div>
       <div id="allContent"></div>
     </div>
@@ -2463,11 +2601,21 @@ async function renderYearly() {
         <select id="yearlyYear" onchange="loadYearly()" style="background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);padding:6px 12px;font-family:var(--mono);font-size:18px">
           ${YEARS.map(y => `<option ${y===currentYear?'selected':''}>${y}</option>`).join('')}
         </select>
+        <button class="btn" onclick="exportReport('yearlyContent')" style="margin-left:auto">匯出 Excel</button>
       </div>
-      <div id="yearlyContent"><div class="loading"><div class="spinner"></div>載入中...</div></div>
+      <div style="font-size:17px;color:var(--text2);margin-bottom:10px">點科目或數字，可以看明細</div>
+      <div id="yearlyContent" onclick="openYearlyDetail(event)"><div class="loading"><div class="spinner"></div>載入中...</div></div>
     </div>
   `;
   await loadYearly();
+}
+
+// 第 0 欄是科目、1～12 欄是月份、13 欄是全年合計
+function openYearlyDetail(e) {
+  const row = e.target.closest('tr[data-cat]'), cell = e.target.closest('td');
+  if (!row || !cell) return;
+  const m = cell.cellIndex;
+  openCategory(row.dataset.type, row.dataset.cat, m >= 1 && m <= 12 ? m : 0, Number(document.getElementById('yearlyYear').value));
 }
 
 async function loadYearly() {
@@ -2503,7 +2651,7 @@ async function loadYearly() {
         const val = d.months[m].expenseByCategory[cat] || 0;
         return `<td style="text-align:right;padding:6px 10px;font-family:var(--mono);font-size:17px;color:${val?'var(--text)':'var(--text3)'};border-right:1px solid var(--border)">${val?fmt(val):'—'}</td>`;
       }).join('');
-      return `<tr><td style="padding:6px 12px;color:var(--text2);font-size:17px;border-right:1px solid var(--border);white-space:nowrap">${cat}</td>${cells}${totalCell(yearSum(s => s.expenseByCategory[cat]))}</tr>`;
+      return `<tr data-type="expense" data-cat="${escFill(cat)}"><td style="padding:6px 12px;color:var(--text2);font-size:17px;border-right:1px solid var(--border);white-space:nowrap">${cat}</td>${cells}${totalCell(yearSum(s => s.expenseByCategory[cat]))}</tr>`;
     }).join('');
 
     // 收入各科目列
@@ -2513,7 +2661,7 @@ async function loadYearly() {
         const val = d.months[m].incomeByCategory[cat] || 0;
         return `<td style="text-align:right;padding:6px 10px;font-family:var(--mono);font-size:17px;color:${val?'var(--text)':'var(--text3)'};border-right:1px solid var(--border)">${val?fmt(val):'—'}</td>`;
       }).join('');
-      return `<tr><td style="padding:6px 12px;color:var(--text2);font-size:17px;border-right:1px solid var(--border);white-space:nowrap">${incomeLabel(cat)}</td>${cells}${totalCell(yearSum(s => s.incomeByCategory[cat]))}</tr>`;
+      return `<tr data-type="${REFUNDS[cat] ? 'expense' : 'income'}" data-cat="${escFill(cat)}"><td style="padding:6px 12px;color:var(--text2);font-size:17px;border-right:1px solid var(--border);white-space:nowrap">${incomeLabel(cat)}</td>${cells}${totalCell(yearSum(s => s.incomeByCategory[cat]))}</tr>`;
     }).join('');
 
     content.innerHTML = `
