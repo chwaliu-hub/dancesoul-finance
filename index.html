@@ -348,7 +348,12 @@
   .amount-expense { color: var(--expense-color); font-family: var(--mono); }
 
   .req-table th, .req-table td { white-space: nowrap; padding: 10px 8px; }
-  .req-table .req-desc { white-space: normal; }
+  .req-table td { vertical-align: top; }
+  .req-table .req-desc { white-space: normal; min-width: 340px; }
+  .req-sub { color: var(--text2); font-size: 16px; }
+  .req-line { display: flex; justify-content: space-between; gap: 16px; padding: 3px 0; }
+  .req-line small { display: inline-block; margin-right: 8px; padding: 0 8px; border-radius: 8px; background: var(--surface2); color: var(--text2); font-size: 16px; }
+  .req-line b { white-space: nowrap; }
   .req-check { width: 24px; height: 24px; cursor: pointer; accent-color: var(--accent); }
   .req-batch { position: sticky; top: 8px; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 16px; margin-bottom: 12px; background: #ebe5d8; border-radius: var(--radius); font-size: 18px; }
   .req-batch[hidden] { display: none; }
@@ -671,6 +676,13 @@
 
   @media screen and (max-width: 900px) {
     .hero-value { font-size: 42px; }
+    .req-table, .req-table tbody, .req-table thead { display: block; }
+    .req-table th:not(:first-child) { display: none; }
+    .req-table th:first-child::after { content: ' 全選'; }
+    .req-table tr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 12px 0; }
+    .req-table th, .req-table td { padding: 0; }
+    .req-table td:empty { display: none; }
+    .req-table .req-desc, .req-table td:last-child { flex: 1 0 100%; min-width: 0; }
     .fill-list { grid-template-columns: minmax(0, 1fr) 108px; }
     .home-grid .card .unit-row { flex-wrap: nowrap; }
     .mobile-bar {
@@ -2730,6 +2742,7 @@ async function renderRequisition() {
     <div class="modal-overlay" id="approveModal">
       <div class="modal" style="width:380px">
         <div class="modal-title">確認核准付款</div>
+        <div id="approveItems" style="margin-bottom:16px"></div>
         <div class="form-row">
           <label class="form-label">實際付款日</label>
           <input class="form-input" type="date" max="9999-12-31" id="approveDate">
@@ -2756,6 +2769,8 @@ let currentReqFilter = '';
 let approvingReqId = null;
 let allReqs = [];
 const reqSelected = new Set();
+// 請款明細：一行一筆，列表和核准視窗共用
+const reqLines = r => (r.items || []).map(i => `<div class="req-line"><span><small>${escFill(String(i.category || ''))}</small>${escFill(String(i.description || ''))}</span><b>${fmt(i.amount)}</b></div>`).join('');
 const reqSum = r => (r.items || []).reduce((s, i) => s + Number(i.amount), 0);
 
 // 固定請款：同單位、同科目金額，在 3 個以上不同月份開過
@@ -2909,8 +2924,8 @@ async function loadRequisitions(status) {
       <div class="tbl-wrap">
         <table class="req-table">
           <thead><tr>
-            <th><input type="checkbox" class="req-check" aria-label="全選待核准" onchange="toggleAllReqs(this.checked)"></th><th>單號</th><th>日期</th><th>單位</th><th>請款人</th><th>說明</th>
-            <th style="text-align:right">金額</th><th>狀態</th><th>付款日</th><th></th>
+            <th><input type="checkbox" class="req-check" aria-label="全選待核准" onchange="toggleAllReqs(this.checked)"></th><th>單號</th><th>單位</th><th>請款明細</th>
+            <th style="text-align:right">合計</th><th>狀態</th><th></th>
           </tr></thead>
           <tbody>
             ${reqs.map(r => {
@@ -2920,14 +2935,11 @@ async function loadRequisitions(status) {
               const unitColor = UNIT_ACCENT[r.unit]||'var(--text)';
               return `<tr>
                 <td>${r.status==='待核准'?`<input type="checkbox" class="req-check" data-id="${r.id}" aria-label="選取 ${r.id}" onchange="toggleReq('${r.id}',this.checked)">`:''}</td>
-                <td style="font-family:var(--mono);font-size:17px">${r.id}</td>
-                <td style="font-family:var(--mono);font-size:17px">${r.date}</td>
+                <td style="font-size:17px">${r.id}<div class="req-sub">${r.date}　${r.applicant}</div></td>
                 <td><span style="font-size:18px;color:${unitColor}">${unitName}</span></td>
-                <td>${r.applicant}</td>
-                <td class="req-desc" style="color:var(--text2)">${r.description}</td>
-                <td style="text-align:right;font-family:var(--mono);color:var(--expense-color)">${fmt(total)}</td>
-                <td><span style="font-size:17px;color:${statusColor};font-weight:500">${r.status}</span></td>
-                <td style="font-family:var(--mono);font-size:17px;color:var(--text3)">${r.payDate||'—'}</td>
+                <td class="req-desc">${r.description ? `<div style="color:var(--text2)">${escFill(String(r.description))}</div>` : ''}${reqLines(r)}</td>
+                <td style="text-align:right;font-family:var(--mono);color:var(--expense-color);font-weight:700">${fmt(total)}</td>
+                <td><span style="font-size:17px;color:${statusColor};font-weight:500">${r.status}</span>${r.payDate ? `<div class="req-sub">${r.payDate}</div>` : ''}</td>
                 <td><div class="req-actions">
                   <button class="btn btn-sm" onclick="printReq('${r.id}')">列印</button>
                   <button class="btn btn-sm" onclick="copyReq('${r.id}')">複製</button>
@@ -3099,6 +3111,8 @@ async function copyReq(id) {
 // 核准付款
 function openApproveModal(id) {
   approvingReqId = id;
+  const req = allReqs.find(r => r.id === id);
+  document.getElementById('approveItems').innerHTML = `${reqLines(req)}<div class="req-line" style="border-top:2px solid var(--text);margin-top:6px;padding-top:8px"><span>${id} 合計</span><b>${fmt(reqSum(req))}</b></div>`;
   const today = localDate();
   document.getElementById('approveDate').value = today;
   const accSel = document.getElementById('approveAccount');
