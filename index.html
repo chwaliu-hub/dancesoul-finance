@@ -530,6 +530,7 @@
   }
 
   .print-only { display: none; }
+  .doc-logo { display: block; width: 200px; margin-bottom: 14px; }
 
   #printArea table { width: 100%; border-collapse: collapse; }
   #printArea th, #printArea td {
@@ -1790,6 +1791,7 @@ async function renderPL() {
 
   main.innerHTML = `
     <div class="card">
+      <img class="doc-logo" src="logo-black.png" alt="DANCE SOUL">
       <div class="card-title">${UNIT_NAMES[currentUnit]} · 損益表</div>
       <div class="month-row">
         <label>月份</label>
@@ -2133,6 +2135,7 @@ async function renderAll() {
 
   main.innerHTML = `
     <div class="card">
+      <img class="doc-logo" src="logo-black.png" alt="DANCE SOUL">
       <div class="card-title">三單位整合損益表</div>
       <div class="month-row">
         <label>月份</label>
@@ -2595,6 +2598,7 @@ async function renderYearly() {
   const main = document.getElementById('main');
   main.innerHTML = `
     <div class="card">
+      <img class="doc-logo" src="logo-black.png" alt="DANCE SOUL">
       <div class="card-title">${UNIT_NAMES[currentUnit]} · 年度損益表</div>
       <div class="month-row">
         <label>年度</label>
@@ -3310,7 +3314,7 @@ async function confirmApprove() {
 }
 
 // 列印空白請款單範本
-function printBlankReq() {
+async function printBlankReq() {
   const printArea = document.getElementById('printArea');
   const rows = Array(6).fill(`
     <tr>
@@ -3323,8 +3327,9 @@ function printBlankReq() {
   printArea.innerHTML = `
     <div style="max-width:700px;margin:0 auto;font-family:'Noto Sans TC',sans-serif;color:#000;padding:32px">
       <div style="text-align:center;margin-bottom:24px">
+        <img class="doc-logo" style="margin:0 auto 14px" src="logo-black.png" alt="DANCE SOUL">
         <div style="font-size:22px;font-weight:700;letter-spacing:0.1em">請 款 單</div>
-        <div style="font-size:13px;color:#000;margin-top:4px">DanceSoul 靈動力肢體開發有限公司</div>
+        <div style="font-size:13px;color:#000;margin-top:4px">靈動力肢體開發有限公司</div>
       </div>
       <table style="width:100%;border-collapse:collapse;margin-bottom:20px">
         <tr>
@@ -3376,6 +3381,7 @@ function printBlankReq() {
       </div>
     </div>
   `;
+  await printArea.querySelector('.doc-logo').decode().catch(() => {}); // 等 logo 載入再印
   window.print();
 }
 
@@ -3394,8 +3400,9 @@ async function printReq(id) {
   printArea.innerHTML = `
     <div style="max-width:700px;margin:0 auto;font-family:'Noto Sans TC',sans-serif;color:#000;padding:32px">
       <div style="text-align:center;margin-bottom:24px">
+        <img class="doc-logo" style="margin:0 auto 14px" src="logo-black.png" alt="DANCE SOUL">
         <div style="font-size:22px;font-weight:700;letter-spacing:0.1em">請 款 單</div>
-        <div style="font-size:15px;color:#000;margin-top:4px">DanceSoul 靈動力肢體開發有限公司</div>
+        <div style="font-size:15px;color:#000;margin-top:4px">靈動力肢體開發有限公司</div>
       </div>
       <table style="width:100%;border-collapse:collapse;margin-bottom:20px">
         <tr>
@@ -3452,6 +3459,7 @@ async function printReq(id) {
     </div>
   `;
 
+  await printArea.querySelector('.doc-logo').decode().catch(() => {}); // 等 logo 載入再印
   window.print();
 }
 
