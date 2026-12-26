@@ -1681,33 +1681,37 @@ const EXPENSE_ORDER = [
   '設備修繕保養', '行銷廣告', '水電費', '產險', '勞健保勞退', '二代健保',
   '租賃稅', '營業稅', '代扣繳-所得稅', '代扣繳-二代健保',
   '培訓費用', '管理費', '清潔費', '記帳費', '手續費', '設備器材', '服飾配件',
-  '其他', '其他支出', '罰鍰', '營所稅', '退費', '零用金', '備用金提撥', '股東分紅'
+  '其他', '其他支出', '罰鍰', '營所稅', '退費', '夏令營退費', '零用金', '備用金提撥', '股東分紅'
 ];
 const expenseRank = cat => { const i = EXPENSE_ORDER.indexOf(cat); return i < 0 ? EXPENSE_ORDER.indexOf('其他') - 0.5 : i; };
 const sortExpense = cats => [...cats].sort((a, b) => expenseRank(a) - expenseRank(b));
 const DIVIDEND = '股東分紅';
 // 退費記在支出（零用金付的），但損益表要從收入扣掉，不算支出
-const REFUND = '退費';
-// 收入列：退費緊接在堂票下面（沒有堂票就排最後）
+// 退費科目 → 要扣的收入科目
+const REFUNDS = { '退費': '堂票', '夏令營退費': '夏令營' };
+// 收入列：退費緊接在它要扣的收入下面（沒有那項收入就排最後）
 function refundAfterTicket(cats) {
-  if (!cats.includes(REFUND)) return cats;
-  const rest = cats.filter(c => c !== REFUND);
-  const at = rest.indexOf('堂票');
-  rest.splice(at < 0 ? rest.length : at + 1, 0, REFUND);
+  const rest = cats.filter(c => !REFUNDS[c]);
+  cats.filter(c => REFUNDS[c]).forEach(c => {
+    const at = rest.indexOf(REFUNDS[c]);
+    rest.splice(at < 0 ? rest.length : at + 1, 0, c);
+  });
   return rest;
 }
-const incomeLabel = cat => cat === REFUND ? '減：退費' : cat;
+const incomeLabel = cat => REFUNDS[cat] ? `減：${cat}` : cat;
 function adjustSummary(s) {
   if ('dividend' in s) return; // 連按時兩次會拿到同一份資料，只拆一次
   s.dividend = s.expenseByCategory[DIVIDEND] || 0;
   delete s.expenseByCategory[DIVIDEND];
   s.totalExpense -= s.dividend;
   s.netProfit += s.dividend;
-  const refund = s.expenseByCategory[REFUND] || 0;
-  delete s.expenseByCategory[REFUND];
-  if (refund) s.incomeByCategory[REFUND] = (s.incomeByCategory[REFUND] || 0) - refund;
-  s.totalExpense -= refund;
-  s.totalIncome -= refund;
+  Object.keys(REFUNDS).forEach(cat => {
+    const refund = s.expenseByCategory[cat] || 0;
+    delete s.expenseByCategory[cat];
+    if (refund) s.incomeByCategory[cat] = (s.incomeByCategory[cat] || 0) - refund;
+    s.totalExpense -= refund;
+    s.totalIncome -= refund;
+  });
 }
 function adjustAll(d) {
   if ('dividend' in d) return;
@@ -2494,7 +2498,7 @@ async function loadYearly() {
     }).join('');
 
     // 支出各科目列
-    const expRows = sortExpense(d.expenseCategories.filter(cat => cat !== DIVIDEND && cat !== REFUND)).map(cat => {
+    const expRows = sortExpense(d.expenseCategories.filter(cat => cat !== DIVIDEND && !REFUNDS[cat])).map(cat => {
       const cells = months.map(m => {
         const val = d.months[m].expenseByCategory[cat] || 0;
         return `<td style="text-align:right;padding:6px 10px;font-family:var(--mono);font-size:17px;color:${val?'var(--text)':'var(--text3)'};border-right:1px solid var(--border)">${val?fmt(val):'—'}</td>`;
@@ -2503,7 +2507,7 @@ async function loadYearly() {
     }).join('');
 
     // 收入各科目列
-    const incCats = refundAfterTicket(d.incomeCategories.concat(d.expenseCategories.includes(REFUND) && !d.incomeCategories.includes(REFUND) ? REFUND : []));
+    const incCats = refundAfterTicket([...new Set(d.incomeCategories.concat(d.expenseCategories.filter(cat => REFUNDS[cat])))]);
     const incRows = incCats.map(cat => {
       const cells = months.map(m => {
         const val = d.months[m].incomeByCategory[cat] || 0;
