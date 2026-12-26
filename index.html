@@ -754,11 +754,11 @@
     <div class="modal-title">編輯記錄</div>
     <div class="form-row">
       <label class="form-label">付款日期</label>
-      <input class="form-input" type="date" id="editDate">
+      <input class="form-input" type="date" max="9999-12-31" id="editDate">
     </div>
     <div class="form-row">
       <label class="form-label">歸屬月份（損益表用）</label>
-      <input class="form-input" type="month" id="editBelongMonth">
+      <input class="form-input" type="month" max="9999-12" id="editBelongMonth">
     </div>
     <div class="form-row">
       <label class="form-label">類別</label>
@@ -774,7 +774,7 @@
     </div>
     <div class="form-row" id="editDueRow">
       <label class="form-label" for="editDue">還沒繳的話，填到期日（繳了就清空）</label>
-      <input class="form-input" type="date" id="editDue">
+      <input class="form-input" type="date" max="9999-12-31" id="editDue">
     </div>
     <div class="form-row">
       <label class="form-label">備註</label>
@@ -1063,7 +1063,7 @@ function renderQuick() {
             <label class="form-label" for="qDate">付款日期</label>
             <div class="quick-date">
               ${['今天','昨天','前天'].map((t, i) => `<button type="button" class="chip" data-date="${localDate(i)}" onclick="setQuickDate(this.dataset.date)">${t}</button>`).join('')}
-              <input class="form-input" type="date" id="qDate" onchange="setQuickDate(this.value)">
+              <input class="form-input" type="date" max="9999-12-31" id="qDate" onchange="setQuickDate(this.value)">
             </div>
           </div>
           <div class="form-row">
@@ -1074,11 +1074,11 @@ function renderQuick() {
             <summary>更多：歸屬月份、${currentType === 'expense' ? '還沒繳的到期日、' : ''}備註</summary>
             <div class="form-row">
               <label class="form-label" for="qBelong">歸屬月份（損益表用，預設同付款月份）</label>
-              <input class="form-input" type="month" id="qBelong" onchange="quick.belongMonth=this.value">
+              <input class="form-input" type="month" max="9999-12" id="qBelong" onchange="quick.belongMonth=this.value">
             </div>
             ${currentType === 'expense' ? `<div class="form-row">
               <label class="form-label" for="qDue">還沒繳的話，填到期日（首頁會提醒）</label>
-              <input class="form-input" type="date" id="qDue" value="${quick.due}" onchange="quick.due=this.value">
+              <input class="form-input" type="date" max="9999-12-31" id="qDue" value="${quick.due}" onchange="quick.due=this.value">
             </div>` : ''}
             <div class="form-row">
               <label class="form-label" for="qNote">備註</label>
@@ -1192,7 +1192,7 @@ function renderDaily() {
         <label class="form-label" for="dDate">收款日期</label>
         <div class="quick-date">
           ${['今天','昨天','前天'].map((t, i) => `<button type="button" class="chip" data-date="${localDate(i)}" onclick="setDailyDate(this.dataset.date)">${t}</button>`).join('')}
-          <input class="form-input" type="date" id="dDate" onchange="setDailyDate(this.value)">
+          <input class="form-input" type="date" max="9999-12-31" id="dDate" onchange="setDailyDate(this.value)">
         </div>
       </div>
       <div class="daily-grid" id="dailyGrid"></div>
@@ -1344,8 +1344,8 @@ function addBatchRow() {
   const row = document.createElement('div');
   row.className = 'batch-row';
   row.innerHTML = `
-    <input type="date" value="${today}" oninput="syncBelongMonth(this)">
-    <input type="month" value="${thisMonth}" style="font-size:17px">
+    <input type="date" max="9999-12-31" value="${today}" oninput="syncBelongMonth(this)">
+    <input type="month" max="9999-12" value="${thisMonth}" style="font-size:17px">
     <select>${catOptions}</select>
     <input type="text" placeholder="說明">
     <input type="number" placeholder="0" min="0">
@@ -1482,7 +1482,7 @@ async function renderLedger() {
       <div class="card-title">${UNIT_NAMES[currentUnit]} · 明細</div>
       <div class="month-row">
         <label>月份</label>
-        <input type="month" value="${ym}" id="ledgerMonth" onchange="updateLedgerMonth(this.value)">
+        <input type="month" max="9999-12" value="${ym}" id="ledgerMonth" onchange="updateLedgerMonth(this.value)">
         <div class="type-toggle" style="margin-bottom:0">
           <button class="type-btn ${currentType==='income'?'active income':''}" onclick="setLedgerType('income')">收入</button>
           <button class="type-btn ${currentType==='expense'?'active expense':''}" onclick="setLedgerType('expense')">支出</button>
@@ -1629,7 +1629,7 @@ async function renderPL() {
       <div class="card-title">${UNIT_NAMES[currentUnit]} · 損益表</div>
       <div class="month-row">
         <label>月份</label>
-        <input type="month" value="${ym}" id="plMonth" onchange="updatePLMonth(this.value)">
+        <input type="month" max="9999-12" value="${ym}" id="plMonth" onchange="updatePLMonth(this.value)">
         <button class="btn" onclick="loadPL()">重新整理</button>
       </div>
       <div id="plContent"><div class="loading"><div class="spinner"></div>載入中...</div></div>
@@ -1847,7 +1847,7 @@ function renderFill() {
         <span><b>${UNIT_NAMES[r.unit].split('（')[0]}　${r.name}</b><small>${escFill(r.description)}</small></span></label>
       <input class="form-input" type="number" inputmode="numeric" min="1" data-amount="${i}" value="${r.amount}" oninput="fillTotal()" aria-label="${r.name}金額">`).join('')}
     </div>
-    <div class="month-row"><label for="fillDate">付款日期</label><input class="form-input" style="width:auto" type="date" id="fillDate" value="${ym === today.slice(0, 7) ? today : lastDay}"></div>
+    <div class="month-row"><label for="fillDate">付款日期</label><input class="form-input" style="width:auto" type="date" max="9999-12-31" id="fillDate" value="${ym === today.slice(0, 7) ? today : lastDay}"></div>
     <button class="btn btn-primary daily-save" id="fillSave" onclick="saveFill()"></button>`;
   if (rows.length) fillTotal();
 }
@@ -1967,7 +1967,7 @@ async function renderAll() {
       <div class="card-title">三單位整合損益表</div>
       <div class="month-row">
         <label>月份</label>
-        <input type="month" value="${ym}" id="allMonth" onchange="updateAllMonth(this.value)">
+        <input type="month" max="9999-12" value="${ym}" id="allMonth" onchange="updateAllMonth(this.value)">
         <button class="btn" id="allMonthBtn" onclick="setAllPeriod(false)">單月</button>
         <button class="btn" id="allYearBtn" onclick="setAllPeriod(true)">全年</button>
       </div>
@@ -2631,11 +2631,11 @@ async function renderRequisition() {
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
           <div class="form-row">
             <label class="form-label">日期</label>
-            <input class="form-input" type="date" id="reqDate">
+            <input class="form-input" type="date" max="9999-12-31" id="reqDate">
           </div>
           <div class="form-row">
             <label class="form-label">歸屬月份</label>
-            <input class="form-input" type="month" id="reqBelongMonth">
+            <input class="form-input" type="month" max="9999-12" id="reqBelongMonth">
           </div>
           <div class="form-row">
             <label class="form-label">所屬單位</label>
@@ -2698,7 +2698,7 @@ async function renderRequisition() {
         <div id="batchList" style="max-height:40vh;overflow-y:auto;margin-bottom:12px"></div>
         <div class="form-row">
           <label class="form-label" for="batchDate">實際付款日（全部相同）</label>
-          <input class="form-input" type="date" id="batchDate">
+          <input class="form-input" type="date" max="9999-12-31" id="batchDate">
         </div>
         <div style="font-size:17px;color:var(--text2);margin:12px 0;padding:10px;background:var(--surface2);border-radius:var(--radius)">
           每張會用請款單上的付款帳戶，核准後自動寫入支出明細，此操作無法復原。
@@ -2716,7 +2716,7 @@ async function renderRequisition() {
         <div class="modal-title">確認核准付款</div>
         <div class="form-row">
           <label class="form-label">實際付款日</label>
-          <input class="form-input" type="date" id="approveDate">
+          <input class="form-input" type="date" max="9999-12-31" id="approveDate">
         </div>
         <div class="form-row">
           <label class="form-label">付款帳戶</label>
