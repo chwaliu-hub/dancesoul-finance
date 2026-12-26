@@ -2480,8 +2480,10 @@ async function loadYearly() {
     const mLabels = ['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'];
 
     // 摘要列
-    const summaryRow = months.map(m => {
-      const s = d.months[m];
+    const yearSum = pick => months.reduce((t, m) => t + (pick(d.months[m]) || 0), 0);
+    const yearTotal = { totalIncome: yearSum(s => s.totalIncome), totalExpense: yearSum(s => s.totalExpense), netProfit: yearSum(s => s.netProfit) };
+    const totalCell = val => `<td style="text-align:right;padding:6px 10px;font-family:var(--mono);font-size:17px;font-weight:700;color:var(--${val?'text':'text3'});background:var(--surface2)">${val?fmt(val):'—'}</td>`;
+    const summaryRow = [...months.map(m => d.months[m]), yearTotal].map(s => {
       const netClass = s.netProfit >= 0 ? 'income' : 'expense';
       return `
         <td style="text-align:right;padding:8px 10px;border-right:1px solid var(--border)">
@@ -2497,7 +2499,7 @@ async function loadYearly() {
         const val = d.months[m].expenseByCategory[cat] || 0;
         return `<td style="text-align:right;padding:6px 10px;font-family:var(--mono);font-size:17px;color:${val?'var(--text)':'var(--text3)'};border-right:1px solid var(--border)">${val?fmt(val):'—'}</td>`;
       }).join('');
-      return `<tr><td style="padding:6px 12px;color:var(--text2);font-size:17px;border-right:1px solid var(--border);white-space:nowrap">${cat}</td>${cells}</tr>`;
+      return `<tr><td style="padding:6px 12px;color:var(--text2);font-size:17px;border-right:1px solid var(--border);white-space:nowrap">${cat}</td>${cells}${totalCell(yearSum(s => s.expenseByCategory[cat]))}</tr>`;
     }).join('');
 
     // 收入各科目列
@@ -2507,7 +2509,7 @@ async function loadYearly() {
         const val = d.months[m].incomeByCategory[cat] || 0;
         return `<td style="text-align:right;padding:6px 10px;font-family:var(--mono);font-size:17px;color:${val?'var(--text)':'var(--text3)'};border-right:1px solid var(--border)">${val?fmt(val):'—'}</td>`;
       }).join('');
-      return `<tr><td style="padding:6px 12px;color:var(--text2);font-size:17px;border-right:1px solid var(--border);white-space:nowrap">${incomeLabel(cat)}</td>${cells}</tr>`;
+      return `<tr><td style="padding:6px 12px;color:var(--text2);font-size:17px;border-right:1px solid var(--border);white-space:nowrap">${incomeLabel(cat)}</td>${cells}${totalCell(yearSum(s => s.incomeByCategory[cat]))}</tr>`;
     }).join('');
 
     content.innerHTML = `
@@ -2516,18 +2518,18 @@ async function loadYearly() {
           <thead>
             <tr style="background:var(--surface2)">
               <th style="padding:10px 12px;text-align:left;font-size:18px;color:var(--text3);border-right:1px solid var(--border);white-space:nowrap;min-width:100px">科目</th>
-              ${mLabels.map(l=>`<th style="padding:10px 8px;text-align:right;font-size:18px;color:var(--text3);border-right:1px solid var(--border);min-width:80px">${l}</th>`).join('')}
+              ${[...mLabels, '全年合計'].map(l=>`<th style="padding:10px 8px;text-align:right;font-size:18px;color:var(--text3);border-right:1px solid var(--border);min-width:80px">${l}</th>`).join('')}
             </tr>
           </thead>
           <tbody>
             <tr style="border-bottom:2px solid var(--text)">
               <td style="padding:8px 12px;font-size:20px;color:var(--text);font-weight:700;font-family:var(--mono);border-right:1px solid var(--border)">收入</td>
-              ${months.map(()=>`<td style="border-right:1px solid var(--border)"></td>`).join('')}
+              ${'<td style="border-right:1px solid var(--border)"></td>'.repeat(13)}
             </tr>
             ${incRows}
             <tr style="border-bottom:2px solid var(--text)">
               <td style="padding:8px 12px;font-size:20px;color:var(--text);font-weight:700;font-family:var(--mono);border-right:1px solid var(--border)">支出</td>
-              ${months.map(()=>`<td style="border-right:1px solid var(--border)"></td>`).join('')}
+              ${'<td style="border-right:1px solid var(--border)"></td>'.repeat(13)}
             </tr>
             ${expRows}
             <tr style="background:var(--surface2);border-top:2px solid var(--border)">
