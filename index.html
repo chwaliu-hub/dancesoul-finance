@@ -79,8 +79,7 @@
   .chip:hover { background: var(--surface2); }
   .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
   select.chipped { display: none; }
-  .req-ticks { display: flex; gap: 24px; margin-top: 12px; font-size: 18px; }
-  .req-ticks label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  label.chip { display: flex; align-items: center; gap: 8px; }
 
   /* ── 快速記帳 ── */
   .quick { display: grid; grid-template-columns: 320px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 12px 28px; align-items: start; }
@@ -2785,7 +2784,7 @@ async function loadTrend() {
 // 請款單
 // ============================================================
 let editingReq = null;
-// 付款方式欄存成「企業網銀轉帳、取款條」這種文字，用「、」分開
+// 付款方式欄存成「電子轉帳、取款條」這種文字，用「、」分開；舊單可能有「企業網銀轉帳」
 const REQ_TICKS = ['電子轉帳', '取款條'];
 const payMethods = r => (r?.payMethod || '').split('、').filter(Boolean);
 let reqItems = [];
@@ -2847,12 +2846,8 @@ async function renderRequisition() {
         </div>
         <div class="form-row">
           <label class="form-label">付款方式</label>
-          <select class="form-input" id="reqPayMethod" onchange="onReqPayMethodChange()">
-            <option value="">現金／其他</option>
-            <option value="企業網銀轉帳">企業網銀轉帳（僅限靈動力公司帳戶）</option>
-          </select>
-          <div class="req-ticks">
-            ${REQ_TICKS.map(t => `<label><input type="checkbox" class="req-check" name="reqTick" value="${t}">${t}</label>`).join('')}
+          <div class="chips">
+            ${REQ_TICKS.map(t => `<label class="chip"><input type="checkbox" class="req-check" name="reqTick" value="${t}">${t}</label>`).join('')}
           </div>
         </div>
 
@@ -3139,34 +3134,18 @@ function openReqModal(req) {
   document.getElementById('reqApplicant').value = req?.applicant || localStorage.getItem('ds_last_applicant') || '';
   document.getElementById('reqAttachment').value = req?.attachment || '';
 
-  document.getElementById('reqPayMethod').value = payMethods(req).find(m => !REQ_TICKS.includes(m)) || '';
   document.querySelectorAll('[name="reqTick"]').forEach(c => { c.checked = payMethods(req).includes(c.value); });
   fillReqAccounts(req?.account);
-  onReqPayMethodChange(true);
   chipSelect('reqUnit');
-  chipSelect('reqPayMethod');
 
   if (reqItems.length) renderReqItems(); else addReqItem();
   document.getElementById('reqModal').classList.add('show');
 }
 
-// 付款帳戶清單：企業網銀轉帳時只列靈動力公司帳戶（名稱或備註含「靈動力」「網銀」「公司」），找不到就列全部
 function fillReqAccounts(selected) {
   const accSel = document.getElementById('reqAccount');
-  const netbank = document.getElementById('reqPayMethod').value === '企業網銀轉帳';
-  let list = accounts;
-  if (netbank) {
-    const f = accounts.filter(a => /靈動力肢體開發有限公司|靈動力|網銀|公司/.test((a.name||'') + (a.note||'')));
-    if (f.length) list = f;
-  }
-  const cur = selected !== undefined ? selected : accSel.value;
-  accSel.innerHTML = list.map(a=>`<option ${a.name===cur?'selected':''}>${a.name}</option>`).join('');
+  accSel.innerHTML = accounts.map(a=>`<option ${a.name===selected?'selected':''}>${a.name}</option>`).join('');
   chipSelect('reqAccount');
-}
-
-function onReqPayMethodChange(keepAccount) {
-  const netbank = document.getElementById('reqPayMethod').value === '企業網銀轉帳';
-  if (!keepAccount) fillReqAccounts();
 }
 
 function openEditReq(req) { openReqModal(req); }
@@ -3223,7 +3202,8 @@ async function saveRequisition() {
     items: reqItems,
     attachment: document.getElementById('reqAttachment').value,
     account: document.getElementById('reqAccount').value,
-    payMethod: [document.getElementById('reqPayMethod').value, ...[...document.querySelectorAll('[name="reqTick"]:checked')].map(c => c.value)].filter(Boolean).join('、')
+    // 編輯舊單時保留原本的「企業網銀轉帳」
+    payMethod: [...payMethods(editingReq?.id && editingReq).filter(m => !REQ_TICKS.includes(m)), ...[...document.querySelectorAll('[name="reqTick"]:checked')].map(c => c.value)].join('、')
   };
 
   if (!req.date || !req.applicant) { toast('日期、請款人為必填', 'err'); return; }
@@ -3361,7 +3341,7 @@ async function printBlankReq() {
         </tr>
         <tr>
           <td style="padding:10px 12px;border:1.5px solid #000;background:#eee;font-weight:600">付款方式</td>
-          <td colspan="3" style="padding:10px 12px;border:1.5px solid #000">□ 現金　□ 企業網銀轉帳${REQ_TICKS.map(t => `　□ ${t}`).join('')}</td>
+          <td colspan="3" style="padding:10px 12px;border:1.5px solid #000">${REQ_TICKS.map(t => `□ ${t}`).join('　')}</td>
         </tr>
       </table>
 
