@@ -79,6 +79,8 @@
   .chip:hover { background: var(--surface2); }
   .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
   select.chipped { display: none; }
+  .req-ticks { display: flex; gap: 24px; margin-top: 12px; font-size: 18px; }
+  .req-ticks label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 
   /* ── 快速記帳 ── */
   .quick { display: grid; grid-template-columns: 320px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 12px 28px; align-items: start; }
@@ -2783,6 +2785,9 @@ async function loadTrend() {
 // 請款單
 // ============================================================
 let editingReq = null;
+// 付款方式欄存成「企業網銀轉帳、取款條」這種文字，用「、」分開
+const REQ_TICKS = ['電子轉帳', '取款條'];
+const payMethods = r => (r?.payMethod || '').split('、').filter(Boolean);
 let reqItems = [];
 
 async function renderRequisition() {
@@ -2846,6 +2851,9 @@ async function renderRequisition() {
             <option value="">現金／其他</option>
             <option value="企業網銀轉帳">企業網銀轉帳（僅限靈動力公司帳戶）</option>
           </select>
+          <div class="req-ticks">
+            ${REQ_TICKS.map(t => `<label><input type="checkbox" class="req-check" name="reqTick" value="${t}">${t}</label>`).join('')}
+          </div>
         </div>
 
         <!-- 費用明細 -->
@@ -3131,7 +3139,8 @@ function openReqModal(req) {
   document.getElementById('reqApplicant').value = req?.applicant || localStorage.getItem('ds_last_applicant') || '';
   document.getElementById('reqAttachment').value = req?.attachment || '';
 
-  document.getElementById('reqPayMethod').value = req?.payMethod || '';
+  document.getElementById('reqPayMethod').value = payMethods(req).find(m => !REQ_TICKS.includes(m)) || '';
+  document.querySelectorAll('[name="reqTick"]').forEach(c => { c.checked = payMethods(req).includes(c.value); });
   fillReqAccounts(req?.account);
   onReqPayMethodChange(true);
   chipSelect('reqUnit');
@@ -3214,7 +3223,7 @@ async function saveRequisition() {
     items: reqItems,
     attachment: document.getElementById('reqAttachment').value,
     account: document.getElementById('reqAccount').value,
-    payMethod: document.getElementById('reqPayMethod').value
+    payMethod: [document.getElementById('reqPayMethod').value, ...[...document.querySelectorAll('[name="reqTick"]:checked')].map(c => c.value)].filter(Boolean).join('、')
   };
 
   if (!req.date || !req.applicant) { toast('日期、請款人為必填', 'err'); return; }
@@ -3352,7 +3361,7 @@ async function printBlankReq() {
         </tr>
         <tr>
           <td style="padding:10px 12px;border:1.5px solid #000;background:#eee;font-weight:600">付款方式</td>
-          <td colspan="3" style="padding:10px 12px;border:1.5px solid #000">□ 現金　□ 企業網銀轉帳</td>
+          <td colspan="3" style="padding:10px 12px;border:1.5px solid #000">□ 現金　□ 企業網銀轉帳${REQ_TICKS.map(t => `　□ ${t}`).join('')}</td>
         </tr>
       </table>
 
@@ -3417,10 +3426,10 @@ async function printReq(id) {
           <td style="padding:8px 12px;border:1.5px solid #000;background:#eee;font-weight:600">請款人</td>
           <td style="padding:8px 12px;border:1.5px solid #000">${req.applicant}</td>
         </tr>
-        ${req.payMethod === '企業網銀轉帳' ? `
+        ${req.payMethod || req.status === '待核准' ? `
         <tr>
           <td style="padding:8px 12px;border:1.5px solid #000;background:#eee;font-weight:600">付款方式</td>
-          <td colspan="3" style="padding:8px 12px;border:1.5px solid #000">企業網銀轉帳（付款戶名：靈動力肢體開發有限公司　帳戶：${req.account||''}）</td>
+          <td colspan="3" style="padding:8px 12px;border:1.5px solid #000">${REQ_TICKS.map(t => `${payMethods(req).includes(t) ? '☑' : '□'} ${t}`).join('　')}${payMethods(req).includes('企業網銀轉帳') ? `<br>企業網銀轉帳（付款戶名：靈動力肢體開發有限公司　帳戶：${req.account||''}）` : ''}</td>
         </tr>
         ` : ''}
       </table>
