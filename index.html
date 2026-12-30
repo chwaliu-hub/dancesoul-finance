@@ -677,6 +677,23 @@
   .pl-grid { gap: 16px 48px; }
   .form-input { border-radius: 12px; }
   .unit-row .unit-net { font-size: 24px; font-weight: 700; white-space: nowrap; }
+  .home-month { margin-bottom: 16px; flex-wrap: nowrap !important; gap: 8px; } .home-month input { min-width: 0; } .home-month .btn { white-space: nowrap; }
+  .home-gap { margin-top: 18px; }
+  .home-last { border-bottom: none; padding-bottom: 0; }
+  .home-warn { background: #fbf1da; color: #7a5510; border-radius: 10px; padding: 10px 14px; margin-bottom: 8px; }
+  .trend-legend { display: flex; gap: 18px; color: var(--text2); margin-bottom: 12px; }
+  .trend-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; }
+  .in { background: #35a565; } .out { background: #98291f; } /* 深淺差很多，色弱也分得出來 */
+  .trend-bars { display: flex; border-top: 1px solid var(--border); }
+  .trend-bars button { flex: 1; min-width: 0; padding: 0 0 6px; border: none; border-radius: 8px; background: none; color: var(--text2); font: inherit; font-size: 16px; cursor: pointer; }
+  .trend-bars button.on { background: var(--surface2); color: var(--text); font-weight: 700; }
+  .trend-plot { display: flex; justify-content: center; align-items: flex-end; gap: 2px; height: 180px; margin-bottom: 6px; border-bottom: 1px solid #cfc8b8; }
+  .trend-plot span { width: 34%; max-width: 24px; border-radius: 4px 4px 0 0; }
+  .trend-detail { margin-top: 12px; } .trend-detail > span { display: inline-block; margin-left: 10px; }
+  .bar-list { margin-top: 12px; }
+  .bar-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 8px 0; }
+  .bar-row i { grid-column: 1 / -1; height: 10px; min-width: 2px; border-radius: 0 4px 4px 0; background: #3f7d9c; }
+  summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--text2); }
   .unit-row i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; }
 
   @media screen and (max-width: 900px) {
@@ -706,6 +723,9 @@
     .add-cat-row { flex-wrap: wrap; }
     .card { overflow-wrap: anywhere; }
     .home-grid .card div { flex-wrap: wrap; }
+    .home-grid > div { display: contents; }
+    .home-grid .card { margin: 0; }
+    .home-grid .card .trend-bars { flex-wrap: nowrap; }
     .home-grid input { min-width: 0; }
     th, td { overflow-wrap: normal; white-space: nowrap; }
     .month-row, .batch-actions { flex-wrap: wrap; }
@@ -893,7 +913,9 @@ async function submitLogin(e) {
 }
 
 async function logout() {
-  try { await send({ action: 'logout', session }); } catch (e) {}
+  const commissionSession = sessionStorage.getItem(COMMISSION_KEY);
+  await Promise.allSettled([send({ action: 'logout', session }), commissionSession && sendCommission({ action: 'logout', session: commissionSession })]);
+  sessionStorage.removeItem(COMMISSION_KEY);
   setSession('');
   location.reload();
 }
@@ -1008,7 +1030,7 @@ function localDate(daysAgo = 0) {
 function renderPage() {
   toggleMenu(false);
   document.getElementById('mobileTitle').textContent =
-    document.querySelector('.nav-btn.active').textContent + (['all', 'missing'].includes(currentPage) ? '' : ` · ${document.querySelector('.unit-tab.active').textContent}`);
+    document.querySelector('.nav-btn.active').textContent + (['home', 'all', 'missing'].includes(currentPage) ? '' : ` · ${document.querySelector('.unit-tab.active').textContent}`);
   switch (currentPage) {
     case 'home':        renderHome(); break;
     case 'entry':       renderEntry(); break;
@@ -1987,6 +2009,10 @@ function fixedToFill({ records, pending }, ym) {
     });
 }
 
+const pendingItems = reqs => reqs.flatMap(r => (r.items || []).map(i => ({
+  unit: /藝能.*二代健保/.test(i.description) ? 'CASE' : r.unit, // 藝能的二代健保跟教室開在同一張請款單
+  category: i.category, description: String(i.description || ''), belongMonth: r.belongMonth
+})));
 let missData = null; // 缺漏檢查目前載入的資料
 async function fetchFixedData(year) {
   // 後端照付款日期篩年度；帳可能前一年先付或隔年才付，所以前後各多抓一年，再用歸屬月份比對
@@ -1998,10 +2024,7 @@ async function fetchFixedData(year) {
   if (bad) throw new Error(bad.message);
   const [reqs, ...recs] = results;
   return {
-    pending: reqs.data.flatMap(r => (r.items || []).map(i => ({
-      unit: /藝能.*二代健保/.test(i.description) ? 'CASE' : r.unit, // 藝能的二代健保跟教室開在同一張請款單
-      category: i.category, description: String(i.description || ''), belongMonth: r.belongMonth
-    }))),
+    pending: pendingItems(reqs.data),
     records: recs.flatMap(r => r.data).map(r => ({ ...r, description: String(r.description || '') }))
   };
 }
@@ -2324,35 +2347,50 @@ async function saveAccountsToSheet() {
 // ============================================================
 // 首頁儀表板
 // ============================================================
+let homeData = null; // { income, expense, pending, reqs }，換月份時直接重算，不用重抓
+let homeMonth = '';  // YYYY-MM
+const shiftMonth = (ym, n) => {
+  const i = Number(ym.slice(0, 4)) * 12 + Number(ym.slice(5, 7)) - 1 + n;
+  return `${Math.floor(i / 12)}-${String(i % 12 + 1).padStart(2, '0')}`;
+};
+const monthText = ym => `${Number(ym.slice(0, 4))}年${Number(ym.slice(5, 7))}月`;
+const signedText = v => `${v > 0 ? '+' : ''}${fmt(v)}`;
+const signClass = v => v >= 0 ? 'pos' : 'neg';
+const unitShort = u => UNIT_NAMES[u].split('（')[0];
+
 async function renderHome() {
-  const main = document.getElementById('main');
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = now.getMonth() + 1;
-  const mLabel = `${y}年${m}月`;
-
-  main.innerHTML = `
+  homeMonth = homeMonth || localDate().slice(0, 7);
+  const card = (id, title, order) => `
+    <div class="card" style="order:${order}">
+      <div class="card-title">${title}</div>
+      <div id="${id}"><div class="loading"><div class="spinner"></div>載入中...</div></div>
+    </div>`;
+  document.getElementById('main').innerHTML = `
+    <div class="month-row home-month">
+      <button class="btn" onclick="setHomeMonth(shiftMonth(homeMonth, -1))" aria-label="上個月">‹</button>
+      <input type="month" max="9999-12" id="homeMonth" value="${homeMonth}" onchange="setHomeMonth(this.value)" aria-label="月份">
+      <button class="btn" onclick="setHomeMonth(shiftMonth(homeMonth, 1))" aria-label="下個月">›</button>
+      <button class="btn" onclick="setHomeMonth(localDate().slice(0, 7))">本月</button>
+    </div>
     <div class="home-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
-
-      <!-- 左欄：本月損益 + 提醒 -->
       <div>
-        <div class="card">
-          <div class="card-title">${mLabel} · 三單位損益</div>
-          <div id="homeSummary"><div class="loading"><div class="spinner"></div>載入中...</div></div>
-        </div>
-        <div class="card">
-          <div class="card-title">待繳帳單</div>
-          <div id="homeDue"><div class="loading"><div class="spinner"></div>載入中...</div></div>
-        </div>
-        <div class="card" style="margin-top:0">
-          <div class="card-title">提醒</div>
-          <div id="homeAlerts"><div class="loading"><div class="spinner"></div>載入中...</div></div>
-        </div>
+        ${card('homeSummary', '三單位損益', 1)}
+        ${card('homeTrend', '近 6 個月收支', 5)}
+        ${card('homeStudio', '教室損益', 6)}
+        ${card('homeShare', '支出類別占比', 7)}
+        ${card('homeYear', '年度累計', 9)}
       </div>
-
-      <!-- 右欄：待辦事項 -->
       <div>
-        <div class="card">
+        ${card('homeAlerts', '待核准請款單', 2)}
+        ${card('homeMissing', '漏帳提醒', 3)}
+        ${card('homeUnusual', '異常支出', 3)}
+        ${card('homeDue', '待繳帳單', 4)}
+        <div class="card" style="order:8">
+          <div class="card-title">舞者抽成</div>
+          <div id="homeRatio"></div>
+          <div id="homeCommission"></div>
+        </div>
+        <div class="card" style="order:10">
           <div class="card-title">待辦事項</div>
           <div style="display:flex;gap:8px;margin-bottom:16px">
             <input type="text" id="todoInput" placeholder="新增待辦..."
@@ -2368,66 +2406,319 @@ async function renderHome() {
           <div id="todoList"><div class="loading"><div class="spinner"></div>載入中...</div></div>
         </div>
       </div>
-
     </div>
   `;
-
-  // 並行載入
-  await Promise.all([loadHomeSummary(y, m), loadHomeDue(), loadHomeAlerts(), loadTodos()]);
+  await Promise.all([loadHomeData(), loadHomeCommission(), loadTodos()]);
 }
 
-async function loadHomeSummary(y, m) {
-  const content = document.getElementById('homeSummary');
-  if (!content) return;
-  try {
-    const res = await api({ action: 'getAllSummary', year: y, month: m });
-    if (!res.success) { content.innerHTML = `<div class="empty">${res.message}</div>`; return; }
-    const d = res.data;
-    adjustAll(d);
+function setHomeMonth(ym) {
+  if (!ym) return;
+  homeMonth = ym;
+  document.getElementById('homeMonth').value = ym;
+  if (homeData) renderHomeCards();
+  loadHomeCommission();
+}
 
-    content.innerHTML = `
-      <div class="hero-label">三單位合計淨損益</div>
-      <div class="hero-value ${d.grandNet >= 0 ? 'pos' : 'neg'}">${d.grandNet >= 0 ? '+' : ''}${fmt(d.grandNet)}</div>
-      <div class="unit-list">
-        ${['STUDIO','CASE','BENSE'].map(u => {
-          const s = d.summaries[u];
-          return `
-            <div class="unit-row">
-              <div>
-                <b><i style="background:${UNIT_ACCENT[u]}"></i>${UNIT_NAMES[u].split('（')[0]}</b>
-                <small><span>收入 ${fmt(s.totalIncome)}</span> <span>支出 ${fmt(s.totalExpense)}</span></small>
-              </div>
-              <div class="unit-net ${s.netProfit >= 0 ? 'pos' : 'neg'}">${s.netProfit >= 0 ? '+' : ''}${fmt(s.netProfit)}</div>
-            </div>
-          `;
-        }).join('')}
-      </div>
-      ${dividendRows(d.dividend, d.grandNet)}
-    `;
-  } catch(e) {
-    content.innerHTML = `<div class="empty">載入失敗</div>`;
+async function loadHomeData() {
+  try {
+    const units = ['STUDIO', 'CASE', 'BENSE'];
+    const results = await Promise.all([
+      api({ action: 'getRequisitions', unit: '', status: '待核准' }),
+      ...['income', 'expense'].flatMap(type => units.map(unit => api({ action: 'getRecords', unit, type }))) // 不給年度＝全部
+    ]);
+    const bad = results.find(r => !r.success);
+    if (bad) throw new Error(bad.message);
+    const [reqs, ...recs] = results;
+    const rows = list => list.flatMap((r, i) => r.data.map(x => ({ ...x, unit: units[i], amount: Number(x.amount) || 0, description: String(x.description || '') })));
+    homeData = { reqs: reqs.data, pending: pendingItems(reqs.data), income: rows(recs.slice(0, 3)), expense: rows(recs.slice(3)) };
+    if (document.getElementById('homeSummary')) renderHomeCards();
+  } catch (e) {
+    ['homeSummary', 'homeTrend', 'homeStudio', 'homeShare', 'homeYear', 'homeAlerts', 'homeMissing', 'homeUnusual', 'homeDue'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.innerHTML = '<div class="empty">載入失敗</div>';
+    });
+  }
+}
+
+// 跟後端 getAllSummary 同樣的算法（照歸屬月份），退費、分紅也用 adjustAll 處理，數字才會跟損益表一致
+function homeSummaryOf(from, to) {
+  const inRange = r => r.belongMonth >= from && r.belongMonth <= to;
+  const summaries = {};
+  ['STUDIO', 'CASE', 'BENSE'].forEach(unit => {
+    const group = list => list.filter(r => r.unit === unit && inRange(r)).reduce((o, r) => { o[r.category] = (o[r.category] || 0) + r.amount; return o; }, {});
+    const total = o => Object.values(o).reduce((t, v) => t + v, 0);
+    const incomeByCategory = group(homeData.income), expenseByCategory = group(homeData.expense);
+    const totalIncome = total(incomeByCategory), totalExpense = total(expenseByCategory);
+    summaries[unit] = { incomeByCategory, expenseByCategory, totalIncome, totalExpense, netProfit: totalIncome - totalExpense };
+  });
+  const d = { summaries };
+  adjustAll(d);
+  return d;
+}
+
+function renderHomeCards() {
+  const month = homeSummaryOf(homeMonth, homeMonth);
+  const year = homeSummaryOf(`${homeMonth.slice(0, 4)}-01`, homeMonth);
+  renderHomeSummary(month);
+  renderHomeTrend();
+  renderHomeStudio(month.summaries.STUDIO);
+  renderHomeShare(month);
+  renderHomeYear(year);
+  renderHomeAlerts();
+  renderHomeMissing();
+  renderHomeUnusual();
+  renderHomeDue();
+  renderHomeRatio(month, year);
+}
+
+const unitRows = d => `<div class="unit-list">${['STUDIO', 'CASE', 'BENSE'].map(u => {
+  const s = d.summaries[u];
+  return `<div class="unit-row">
+    <div>
+      <b><i style="background:${UNIT_ACCENT[u]}"></i>${unitShort(u)}</b>
+      <small><span>收入 ${fmt(s.totalIncome)}</span> <span>支出 ${fmt(s.totalExpense)}</span></small>
+    </div>
+    <div class="unit-net ${signClass(s.netProfit)}">${signedText(s.netProfit)}</div>
+  </div>`;
+}).join('')}</div>`;
+const heroNet = (label, d) => `
+  <div class="hero-label">${label}</div>
+  <div class="hero-value ${signClass(d.grandNet)}">${signedText(d.grandNet)}</div>
+  <div class="hero-label">收入 ${fmt(d.grandIncome)}　支出 ${fmt(d.grandExpense)}</div>`;
+
+function renderHomeSummary(d) {
+  document.getElementById('homeSummary').innerHTML =
+    heroNet(`${monthText(homeMonth)}結餘`, d) + unitRows(d) + dividendRows(d.dividend, d.grandNet);
+}
+
+function renderHomeYear(d) {
+  document.getElementById('homeYear').innerHTML =
+    heroNet(`${homeMonth.slice(0, 4)}年 1～${Number(homeMonth.slice(5, 7))}月結餘`, d) + unitRows(d) + dividendRows(d.dividend, d.grandNet);
+}
+
+function renderHomeTrend() {
+  const months = [5, 4, 3, 2, 1, 0].map(n => shiftMonth(homeMonth, -n)).map(ym => ({ ym, ...homeSummaryOf(ym, ym) }));
+  const max = Math.max(...months.flatMap(d => [d.grandIncome, d.grandExpense]), 1);
+  const bar = (v, cls) => `<span class="${cls}" style="height:${Math.max(v, 0) / max * 100}%"></span>`;
+  const el = document.getElementById('homeTrend');
+  el.innerHTML = `
+    <div class="trend-legend"><span><i class="in"></i>收入</span><span><i class="out"></i>支出</span></div>
+    <div class="trend-bars">${months.map(d => `
+      <button type="button" aria-label="${monthText(d.ym)}，收入 ${fmt(d.grandIncome)}，支出 ${fmt(d.grandExpense)}，結餘 ${fmt(d.grandNet)}">
+        <span class="trend-plot">${bar(d.grandIncome, 'in')}${bar(d.grandExpense, 'out')}</span>
+        ${Number(d.ym.slice(5, 7))}月
+      </button>`).join('')}
+    </div>
+    <div class="trend-detail"></div>`;
+  const buttons = [...el.querySelectorAll('.trend-bars button')];
+  const show = i => {
+    const d = months[i];
+    buttons.forEach((b, j) => b.classList.toggle('on', i === j));
+    el.querySelector('.trend-detail').innerHTML = `<b>${monthText(d.ym)}</b> <span>收入 ${fmt(d.grandIncome)}</span> <span>支出 ${fmt(d.grandExpense)}</span> <span>結餘 <b class="${signClass(d.grandNet)}">${signedText(d.grandNet)}</b></span>`;
+  };
+  buttons.forEach((b, i) => { b.onclick = b.onmouseenter = b.onfocus = () => show(i); });
+  show(5);
+}
+
+const TUITION = ['堂票', '單堂', '夏令營', ...Object.keys(REFUNDS)]; // 退費在收入裡是負數，加起來就是扣掉退費
+function renderHomeStudio(s) {
+  const pick = (o, cats) => cats.reduce((t, c) => t + (o[c] || 0), 0);
+  const fixedCats = [...new Set(FIXED_ITEMS.filter(i => i[0] === 'STUDIO').map(i => i[2]))].filter(c => c !== '租金');
+  const tuition = pick(s.incomeByCategory, TUITION), rent = pick(s.expenseByCategory, ['租金']), fixed = pick(s.expenseByCategory, fixedCats);
+  const teacher = pick(s.expenseByCategory, ['課費支出']);
+  const row = (label, v) => `<div class="pl-row"><span class="pl-cat">${label}</span><span class="pl-val">${fmt(v)}</span></div>`;
+  const total = (label, v) => `<div class="pl-row"><b>${label}</b><span class="pl-val ${signClass(v)}">${signedText(v)}</span></div>`;
+  const hasCard = homeData.income.some(r => r.unit === 'STUDIO' && r.belongMonth === homeMonth && /刷卡/.test(r.description));
+  document.getElementById('homeStudio').innerHTML = `
+    ${hasCard ? '' : '<div class="home-warn">這個月的刷卡收入還沒登，下面的損益會偏低</div>'}
+    ${row('課費收入（已扣退費）', tuition)}
+    ${row('減：房租', rent)}
+    ${row(`減：薪資水電等固定開銷`, fixed)}
+    ${total('扣掉房租和固定開銷', tuition - rent - fixed)}
+    ${row('減：老師課費', teacher)}
+    ${row('加：其他收入', s.totalIncome - tuition)}
+    ${row('減：其他支出', s.totalExpense - rent - fixed - teacher)}
+    ${total('教室淨損益', s.netProfit)}`;
+}
+
+// 橫條清單：[名稱, 金額, 右邊文字]
+function barList(rows) {
+  const max = Math.max(...rows.map(r => r[1]), 1);
+  return `<div class="bar-list">${rows.map(([name, v, text]) => `
+    <div class="bar-row"><span>${escFill(String(name))}</span><span>${text}</span><i style="width:${Math.max(v, 0) / max * 100}%"></i></div>`).join('')}</div>`;
+}
+
+function renderHomeShare(d) {
+  const sums = {};
+  Object.values(d.summaries).forEach(s => Object.entries(s.expenseByCategory).forEach(([c, v]) => { sums[c] = (sums[c] || 0) + v; }));
+  const sorted = Object.entries(sums).filter(([, v]) => v).sort((a, b) => b[1] - a[1]);
+  const rows = sorted.slice(0, 8);
+  const rest = sorted.slice(8);
+  if (rest.length) rows.push([`其餘 ${rest.length} 類`, rest.reduce((t, [, v]) => t + v, 0)]);
+  document.getElementById('homeShare').innerHTML = !rows.length ? '<div class="hero-label">這個月還沒有支出</div>'
+    : barList(rows.map(([c, v]) => [c, v, `${fmt(v)}　${(v / d.grandExpense * 100).toFixed(1)}%`]));
+}
+
+function renderHomeAlerts() {
+  const { reqs } = homeData;
+  const total = reqs.reduce((t, r) => t + (r.items || []).reduce((s, i) => s + Number(i.amount), 0), 0);
+  document.getElementById('homeAlerts').innerHTML = !reqs.length ? '<div class="hero-label">沒有待核准的請款單 ✓</div>' : `
+    <div class="unit-row home-last">
+      <div><b>${reqs.length} 筆</b><small>合計 ${fmt(total)}</small></div>
+      <button class="btn" onclick="showPage('requisition')">去看請款單</button>
+    </div>`;
+}
+
+function renderHomeMissing() {
+  const year = Number(homeMonth.slice(0, 4)), m = Number(homeMonth.slice(5, 7)) - 1;
+  const rows = checkFixedItems(homeData.expense, homeData.pending, year, localDate().slice(0, 7));
+  const late = rows.reduce((t, r) => t + r.cells.filter((c, i) => c.state === 'gap' && i !== m).length, 0);
+  const list = ['STUDIO', 'CASE', 'BENSE'].map(u => {
+    const names = rows.filter(r => r.unit === u && ['gap', 'soon'].includes(r.cells[m].state)).map(r => r.name);
+    return names.length ? `<div class="unit-row"><div><b>${unitShort(u)}　${names.length} 筆</b><small>${names.join('、')}</small></div></div>` : '';
+  }).join('');
+  const wait = rows.filter(r => r.cells[m].state === 'wait').map(r => `${unitShort(r.unit)}${r.name}`);
+  document.getElementById('homeMissing').innerHTML = `
+    ${list ? `<div class="hero-label">${monthText(homeMonth)}還沒登的固定支出</div>${list}` : `<div class="hero-label">${monthText(homeMonth)}的固定支出沒有缺漏 ✓</div>`}
+    ${wait.length ? `<div class="hero-label home-gap">請款單待核准：${wait.join('、')}</div>` : ''}
+    <div class="unit-row home-last"><small>${late ? `${year} 年其他月份還缺 ${late} 筆` : `${year} 年其他月份沒有缺漏`}</small>
+      <button class="btn" onclick="showPage('missing')">缺漏檢查</button></div>`;
+}
+
+// 跟著案子收入走的支出，本來就忽高忽低，不列入異常
+const REVENUE_LINKED = ['舞者抽成', '代扣繳-所得稅', '代扣繳-二代健保', '經紀抽成'];
+// 跟前 6 個月裡最近 3 個有登的月份平均比：多 50% 以上而且多 5,000 元以上；前 6 個月都沒有的，1 萬元以上才列
+function unusualExpenses(ym) {
+  const sums = {}; // 單位|科目 → { 月份: 金額 }
+  homeData.expense.forEach(r => {
+    if (r.category === DIVIDEND || REFUNDS[r.category] || REVENUE_LINKED.includes(r.category)) return;
+    const s = sums[`${r.unit}|${r.category}`] ??= {};
+    s[r.belongMonth] = (s[r.belongMonth] || 0) + r.amount;
+  });
+  const past = [1, 2, 3, 4, 5, 6].map(n => shiftMonth(ym, -n));
+  return Object.entries(sums).flatMap(([key, s]) => {
+    const [unit, category] = key.split('|'), amount = s[ym] || 0;
+    const before = past.map(p => s[p]).filter(Boolean).slice(0, 3);
+    if (!before.length) {
+      const hasHistory = homeData.expense.some(r => r.unit === unit && r.belongMonth <= past[2]); // 剛開始記帳的月份沒得比
+      return amount >= 10000 && hasHistory ? [{ unit, category, amount, avg: 0 }] : [];
+    }
+    const avg = before.reduce((t, v) => t + v, 0) / before.length;
+    return amount >= avg * 1.5 && amount - avg >= 5000 ? [{ unit, category, amount, avg }] : [];
+  }).sort((a, b) => (b.amount - b.avg) - (a.amount - a.avg));
+}
+
+function renderHomeUnusual() {
+  const rows = unusualExpenses(homeMonth);
+  const el = document.getElementById('homeUnusual');
+  el.innerHTML = !rows.length ? `<div class="hero-label">${monthText(homeMonth)}沒有暴增的支出 ✓</div>` : rows.map((r, i) => `
+    <div class="unit-row">
+      <div><b>${unitShort(r.unit)}　${escFill(String(r.category))}　${fmt(r.amount)}</b>
+        <small>${r.avg ? `平常約 ${fmt(r.avg)}，多 ${Math.round((r.amount / r.avg - 1) * 100)}%` : '前 6 個月沒有這項支出'}</small></div>
+      <button class="btn" data-i="${i}">明細</button>
+    </div>`).join('');
+  el.querySelectorAll('button').forEach(b => {
+    b.onclick = () => {
+      const r = rows[b.dataset.i];
+      switchUnit(r.unit);
+      openCategory('expense', r.category, Number(homeMonth.slice(5, 7)), Number(homeMonth.slice(0, 4)));
+    };
+  });
+}
+
+// 用財務帳算（舞者抽成＋代扣稅款 ÷ CASE 收入），抽成常比收入晚一兩個月，所以同時列全年
+const commissionBooked = d => ['舞者抽成', '代扣繳-所得稅', '代扣繳-二代健保'].reduce((t, c) => t + (d.summaries.CASE.expenseByCategory[c] || 0), 0);
+function renderHomeRatio(month, year) {
+  const pct = d => d.summaries.CASE.totalIncome > 0 ? `${(commissionBooked(d) / d.summaries.CASE.totalIncome * 100).toFixed(1)}%` : '—';
+  document.getElementById('homeRatio').innerHTML = `
+    <div class="hero-label">${homeMonth.slice(0, 4)}年累計，抽成占 CASE 收入</div>
+    <div class="hero-value due-total">${pct(year)}</div>
+    <div class="hero-label">${monthText(homeMonth)}單月 ${pct(month)}（抽成和收入常不在同一個月，單月會忽高忽低）</div>`;
+  renderHomeBooked();
+}
+
+// ── 抽成系統：另一個後端，要用抽成系統管理版的密碼登入 ──
+const COMMISSION_URL = 'https://script.google.com/macros/s/AKfycbxgDS1mXcoI5_RhkyXzVxd1Q1T0gW3Zs58tWVZPSSupk5GSAY-A6-86sdptq72kcxYZWA/exec';
+const COMMISSION_KEY = 'dancesoul_commission_admin_session'; // 跟抽成系統同一個名稱，同一個分頁切換過去不用再登入
+let commissionTotal = null; // { month, total }
+const sendCommission = body => fetch(COMMISSION_URL, { method: 'POST', body: JSON.stringify(body) }).then(r => r.json());
+
+async function loadHomeCommission() {
+  const ym = homeMonth, el = document.getElementById('homeCommission');
+  if (!el) return;
+  commissionTotal = null;
+  const commissionSession = sessionStorage.getItem(COMMISSION_KEY);
+  if (!commissionSession) {
+    if (!document.getElementById('commissionPassword')) el.innerHTML = `
+      <form class="home-gap" onsubmit="loginCommission(event)">
+        <label for="commissionPassword">要看各舞者金額，請輸入抽成系統（管理版）的密碼</label>
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <input class="form-input" type="password" id="commissionPassword" autocomplete="off" required>
+          <button class="btn btn-primary" type="submit" style="white-space:nowrap">登入</button>
+        </div>
+        <div id="commissionMsg" class="neg" role="alert"></div>
+      </form>`;
+    return;
+  }
+  el.innerHTML = '<div class="loading"><div class="spinner"></div>載入中...</div>';
+  const stale = () => ym !== homeMonth || !el.isConnected;
+  try {
+    const res = await sendCommission({ kind: 'read', action: 'signingSheet', params: { month: ym }, session: commissionSession });
+    if (res.code === 'AUTH') {
+      sessionStorage.removeItem(COMMISSION_KEY);
+      if (!stale()) { el.innerHTML = ''; loadHomeCommission(); }
+      return;
+    }
+    if (stale()) return;
+    if (res.error) throw new Error(res.error);
+    const rows = res.data.filter(r => r.total).sort((a, b) => b.total - a.total);
+    const total = rows.reduce((t, r) => t + r.total, 0);
+    if (!rows.length) { el.innerHTML = `<div class="hero-label home-gap">抽成系統沒有${monthText(ym)}發款的紀錄</div>`; return; }
+    commissionTotal = { month: ym, total };
+    const list = part => barList(part.map(r => [r.dancer, r.total, fmt(r.total)]));
+    el.innerHTML = `
+      <div class="hero-label home-gap">${monthText(ym)}發款的舞者抽成（${rows.length} 人，含代扣稅款）</div>
+      <div class="hero-value due-total">${fmt(total)}</div>
+      <div class="hero-label" id="homeBooked"></div>
+      ${list(rows.slice(0, 10))}
+      ${rows.length > 10 ? `<details><summary>其他 ${rows.length - 10} 人</summary>${list(rows.slice(10))}</details>` : ''}`;
+    renderHomeBooked();
+  } catch (e) {
+    if (!stale()) el.innerHTML = '<div class="empty">抽成系統載入失敗，請稍後再試</div>';
+  }
+}
+
+// 兩個系統的抽成總額對一下
+function renderHomeBooked() {
+  const el = document.getElementById('homeBooked');
+  if (!el || !homeData || commissionTotal?.month !== homeMonth) return;
+  const booked = commissionBooked(homeSummaryOf(homeMonth, homeMonth));
+  const diff = Math.round(commissionTotal.total - booked);
+  el.textContent = diff ? `財務帳登了 ${fmt(booked)}，${diff > 0 ? '少' : '多'} ${fmt(Math.abs(diff))}` : '跟財務帳一致 ✓';
+}
+
+async function loginCommission(e) {
+  e.preventDefault();
+  const input = document.getElementById('commissionPassword'), msg = document.getElementById('commissionMsg');
+  const btn = e.target.querySelector('button');
+  msg.textContent = ''; btn.disabled = true;
+  try {
+    const res = await sendCommission({ action: 'login', role: 'admin', password: input.value });
+    if (res.error) { msg.textContent = res.error; return; }
+    sessionStorage.setItem(COMMISSION_KEY, res.data.session);
+    await loadHomeCommission();
+  } catch (err) {
+    msg.textContent = '連不上抽成系統，請稍後再試';
+  } finally {
+    btn.disabled = false;
   }
 }
 
 let dueBills = [];
-async function loadHomeDue() {
-  if (!document.getElementById('homeDue')) return;
-  try {
-    const y = new Date().getFullYear();
-    // 年底登的帳單可能隔年才到期，所以連去年的一起看
-    const results = await Promise.all(['STUDIO', 'CASE', 'BENSE'].flatMap(unit => [y - 1, y].map(year => api({ action: 'getRecords', unit, type: 'expense', year }))));
-    const bad = results.find(r => !r.success);
-    if (bad) throw new Error(bad.message);
-    dueBills = results.flatMap(r => r.data).filter(r => dueOf(r.note)).sort((a, b) => dueOf(a.note).localeCompare(dueOf(b.note)));
-    renderHomeDue();
-  } catch (e) {
-    const content = document.getElementById('homeDue');
-    if (content) content.innerHTML = `<div class="empty">載入失敗</div>`;
-  }
-}
 function renderHomeDue() {
   const content = document.getElementById('homeDue');
   if (!content) return;
+  dueBills = homeData.expense.filter(r => dueOf(r.note)).sort((a, b) => dueOf(a.note).localeCompare(dueOf(b.note)));
   const daysLeft = due => Math.round((new Date(due) - new Date(localDate())) / 864e5);
   const label = n => n < 0 ? `已過期 ${-n} 天` : n === 0 ? '今天到期' : `剩 ${n} 天`;
   content.innerHTML = !dueBills.length ? '<div class="hero-label">沒有待繳帳單 ✓</div>' : `
@@ -2452,42 +2743,7 @@ async function payBill(i, btn) {
   } catch (e) {
     toast('沒有存成功，請再試一次', 'err');
   }
-  await loadHomeDue();
-}
-
-async function loadHomeAlerts() {
-  const content = document.getElementById('homeAlerts');
-  if (!content) return;
-  try {
-    const reqRes = await api({ action: 'getRequisitions', unit: '', status: '待核准' });
-
-    const alerts = [];
-
-    // 待核准請款單
-    if (reqRes.success && reqRes.data.length > 0) {
-      const total = reqRes.data.reduce((s,r) => s + (r.items||[]).reduce((ss,i)=>ss+Number(i.amount),0), 0);
-      alerts.push({ icon: '📋', text: `待核准請款單 ${reqRes.data.length} 筆`, sub: `合計 NT$ ${fmt(total)}`, color: '#1a5a8a', action: `showPage('requisition')` });
-    }
-
-    if (alerts.length === 0) {
-      content.innerHTML = '<div style="color:var(--text3);font-size:18px;padding:4px 0">目前沒有待處理事項 ✓</div>';
-      return;
-    }
-
-    content.innerHTML = alerts.map(a => `
-      <div onclick="${a.action}" style="display:flex;align-items:center;gap:12px;padding:10px 14px;background:var(--surface2);border-radius:var(--radius);border:1px solid var(--border);margin-bottom:8px;cursor:pointer;transition:border-color 0.15s"
-        onmouseover="this.style.borderColor='${a.color}'" onmouseout="this.style.borderColor='var(--border)'">
-        <span style="font-size:21px">${a.icon}</span>
-        <div style="flex:1">
-          <div style="font-size:18px;color:${a.color};font-weight:500">${a.text}</div>
-          ${a.sub ? `<div style="font-size:18px;color:var(--text3);margin-top:2px">${a.sub}</div>` : ''}
-        </div>
-        <span style="color:var(--text3);font-size:17px">→</span>
-      </div>
-    `).join('');
-  } catch(e) {
-    content.innerHTML = `<div class="empty">載入失敗</div>`;
-  }
+  await loadHomeData();
 }
 
 // ============================================================
