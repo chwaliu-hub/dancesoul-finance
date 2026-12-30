@@ -677,7 +677,7 @@
   .pl-grid { gap: 16px 48px; }
   .form-input { border-radius: 12px; }
   .unit-row .unit-net { font-size: 24px; font-weight: 700; white-space: nowrap; }
-  .home-month { margin-bottom: 16px; flex-wrap: nowrap !important; gap: 8px; } .home-month input { min-width: 0; } .home-month .btn { white-space: nowrap; }
+  .home-month { margin-bottom: 16px; flex-wrap: nowrap !important; gap: 8px; } .home-month input { min-width: 0; } .home-month .btn { white-space: nowrap; padding-left: 12px; padding-right: 12px; } .home-month select { width: auto; } .home-month [hidden] { display: none; }
   .home-gap { margin-top: 18px; }
   .home-last { border-bottom: none; padding-bottom: 0; }
   .home-warn { background: #fbf1da; color: #7a5510; border-radius: 10px; padding: 10px 14px; margin-bottom: 8px; }
@@ -2349,6 +2349,10 @@ async function saveAccountsToSheet() {
 // ============================================================
 let homeData = null; // { income, expense, pending, reqs }，換月份時直接重算，不用重抓
 let homeMonth = '';  // YYYY-MM
+let homeWhole = false; // false＝單月，true＝全年
+const homePeriod = () => homeWhole ? homeMonth.slice(0, 4) : homeMonth;
+const homeLabel = () => homeWhole ? `${homeMonth.slice(0, 4)}年` : monthText(homeMonth);
+const homePeriodSummary = () => homeWhole ? homeSummaryOf(`${homePeriod()}-01`, `${homePeriod()}-12`) : homeSummaryOf(homeMonth, homeMonth);
 const shiftMonth = (ym, n) => {
   const i = Number(ym.slice(0, 4)) * 12 + Number(ym.slice(5, 7)) - 1 + n;
   return `${Math.floor(i / 12)}-${String(i % 12 + 1).padStart(2, '0')}`;
@@ -2367,10 +2371,12 @@ async function renderHome() {
     </div>`;
   document.getElementById('main').innerHTML = `
     <div class="month-row home-month">
-      <button class="btn" onclick="setHomeMonth(shiftMonth(homeMonth, -1))" aria-label="上個月">‹</button>
-      <input type="month" max="9999-12" id="homeMonth" value="${homeMonth}" onchange="setHomeMonth(this.value)" aria-label="月份">
-      <button class="btn" onclick="setHomeMonth(shiftMonth(homeMonth, 1))" aria-label="下個月">›</button>
-      <button class="btn" onclick="setHomeMonth(localDate().slice(0, 7))">本月</button>
+      <button class="btn" onclick="setHomeMonth(shiftMonth(homeMonth, homeWhole ? -12 : -1))" aria-label="往前">‹</button>
+      <input type="month" max="9999-12" id="homeMonth" onchange="setHomeMonth(this.value)" aria-label="月份">
+      <select class="form-input" id="homeYearPick" onchange="setHomeMonth(this.value + homeMonth.slice(4))" aria-label="年度"></select>
+      <button class="btn" onclick="setHomeMonth(shiftMonth(homeMonth, homeWhole ? 12 : 1))" aria-label="往後">›</button>
+      <button class="btn" id="homeMonthBtn" onclick="setHomeMonth(localDate().slice(0, 7), false)">本月</button>
+      <button class="btn" id="homeYearBtn" onclick="setHomeMonth(homeMonth, true)">年度</button>
     </div>
     <div class="home-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
       <div>
@@ -2408,13 +2414,28 @@ async function renderHome() {
       </div>
     </div>
   `;
+  showHomePeriod();
   await Promise.all([loadHomeData(), loadHomeCommission(), loadTodos()]);
 }
 
-function setHomeMonth(ym) {
+function showHomePeriod() {
+  const year = homeMonth.slice(0, 4), month = document.getElementById('homeMonth'), pick = document.getElementById('homeYearPick');
+  month.value = homeMonth;
+  month.hidden = homeWhole;
+  pick.hidden = !homeWhole;
+  pick.innerHTML = [...new Set([Number(year), ...YEARS])].sort((a, b) => b - a).map(y => `<option value="${y}" ${y === Number(year) ? 'selected' : ''}>${y}年</option>`).join('');
+  document.getElementById('homeMonthBtn').classList.toggle('btn-primary', !homeWhole && homeMonth === localDate().slice(0, 7));
+  document.getElementById('homeYearBtn').classList.toggle('btn-primary', homeWhole);
+  // 看全年時，「年度累計」跟三單位損益重複；異常支出是逐月比較，都不顯示
+  ['homeYear', 'homeUnusual'].forEach(id => { document.getElementById(id).closest('.card').hidden = homeWhole; });
+  document.getElementById('homeTrend').previousElementSibling.textContent = homeWhole ? '每月收支' : '近 6 個月收支';
+}
+
+function setHomeMonth(ym, whole = homeWhole) {
   if (!ym) return;
   homeMonth = ym;
-  document.getElementById('homeMonth').value = ym;
+  homeWhole = whole;
+  showHomePeriod();
   if (homeData) renderHomeCards();
   loadHomeCommission();
 }
@@ -2457,8 +2478,8 @@ function homeSummaryOf(from, to) {
 }
 
 function renderHomeCards() {
-  const month = homeSummaryOf(homeMonth, homeMonth);
-  const year = homeSummaryOf(`${homeMonth.slice(0, 4)}-01`, homeMonth);
+  const month = homePeriodSummary();
+  const year = homeSummaryOf(`${homeMonth.slice(0, 4)}-01`, homeWhole ? `${homePeriod()}-12` : homeMonth);
   renderHomeSummary(month);
   renderHomeTrend();
   renderHomeStudio(month.summaries.STUDIO);
@@ -2488,7 +2509,7 @@ const heroNet = (label, d) => `
 
 function renderHomeSummary(d) {
   document.getElementById('homeSummary').innerHTML =
-    heroNet(`${monthText(homeMonth)}結餘`, d) + unitRows(d) + dividendRows(d.dividend, d.grandNet);
+    heroNet(`${homeLabel()}結餘`, d) + unitRows(d) + dividendRows(d.dividend, d.grandNet);
 }
 
 function renderHomeYear(d) {
@@ -2497,7 +2518,7 @@ function renderHomeYear(d) {
 }
 
 function renderHomeTrend() {
-  const months = [5, 4, 3, 2, 1, 0].map(n => shiftMonth(homeMonth, -n)).map(ym => ({ ym, ...homeSummaryOf(ym, ym) }));
+  const months = (homeWhole ? EVERY.map(m => `${homePeriod()}-${String(m).padStart(2, '0')}`) : [5, 4, 3, 2, 1, 0].map(n => shiftMonth(homeMonth, -n))).map(ym => ({ ym, ...homeSummaryOf(ym, ym) }));
   const max = Math.max(...months.flatMap(d => [d.grandIncome, d.grandExpense]), 1);
   const bar = (v, cls) => `<span class="${cls}" style="height:${Math.max(v, 0) / max * 100}%"></span>`;
   const el = document.getElementById('homeTrend');
@@ -2506,7 +2527,7 @@ function renderHomeTrend() {
     <div class="trend-bars">${months.map(d => `
       <button type="button" aria-label="${monthText(d.ym)}，收入 ${fmt(d.grandIncome)}，支出 ${fmt(d.grandExpense)}，結餘 ${fmt(d.grandNet)}">
         <span class="trend-plot">${bar(d.grandIncome, 'in')}${bar(d.grandExpense, 'out')}</span>
-        ${Number(d.ym.slice(5, 7))}月
+        ${Number(d.ym.slice(5, 7))}${homeWhole ? '' : '月'}
       </button>`).join('')}
     </div>
     <div class="trend-detail"></div>`;
@@ -2517,7 +2538,7 @@ function renderHomeTrend() {
     el.querySelector('.trend-detail').innerHTML = `<b>${monthText(d.ym)}</b> <span>收入 ${fmt(d.grandIncome)}</span> <span>支出 ${fmt(d.grandExpense)}</span> <span>結餘 <b class="${signClass(d.grandNet)}">${signedText(d.grandNet)}</b></span>`;
   };
   buttons.forEach((b, i) => { b.onclick = b.onmouseenter = b.onfocus = () => show(i); });
-  show(5);
+  show(homeWhole ? Number(homeMonth.slice(5, 7)) - 1 : 5);
 }
 
 const TUITION = ['堂票', '單堂', '夏令營', ...Object.keys(REFUNDS)]; // 退費在收入裡是負數，加起來就是扣掉退費
@@ -2528,9 +2549,11 @@ function renderHomeStudio(s) {
   const teacher = pick(s.expenseByCategory, ['課費支出']);
   const row = (label, v) => `<div class="pl-row"><span class="pl-cat">${label}</span><span class="pl-val">${fmt(v)}</span></div>`;
   const total = (label, v) => `<div class="pl-row"><b>${label}</b><span class="pl-val ${signClass(v)}">${signedText(v)}</span></div>`;
-  const hasCard = homeData.income.some(r => r.unit === 'STUDIO' && r.belongMonth === homeMonth && /刷卡/.test(r.description));
+  const studio = homeData.income.filter(r => r.unit === 'STUDIO' && r.belongMonth.startsWith(homePeriod()));
+  const noCard = (homeWhole ? [...new Set(studio.map(r => r.belongMonth))].sort() : [homeMonth])
+    .filter(ym => !studio.some(r => r.belongMonth === ym && /刷卡/.test(r.description)));
   document.getElementById('homeStudio').innerHTML = `
-    ${hasCard ? '' : '<div class="home-warn">這個月的刷卡收入還沒登，下面的損益會偏低</div>'}
+    ${noCard.length ? `<div class="home-warn">${noCard.map(ym => Number(ym.slice(5, 7))).join('、')}月的刷卡收入還沒登，下面的損益會偏低</div>` : ''}
     ${row('課費收入（已扣退費）', tuition)}
     ${row('減：房租', rent)}
     ${row(`減：薪資水電等固定開銷`, fixed)}
@@ -2555,7 +2578,7 @@ function renderHomeShare(d) {
   const rows = sorted.slice(0, 8);
   const rest = sorted.slice(8);
   if (rest.length) rows.push([`其餘 ${rest.length} 類`, rest.reduce((t, [, v]) => t + v, 0)]);
-  document.getElementById('homeShare').innerHTML = !rows.length ? '<div class="hero-label">這個月還沒有支出</div>'
+  document.getElementById('homeShare').innerHTML = !rows.length ? '<div class="hero-label">還沒有支出</div>'
     : barList(rows.map(([c, v]) => [c, v, `${fmt(v)}　${(v / d.grandExpense * 100).toFixed(1)}%`]));
 }
 
@@ -2572,6 +2595,14 @@ function renderHomeAlerts() {
 function renderHomeMissing() {
   const year = Number(homeMonth.slice(0, 4)), m = Number(homeMonth.slice(5, 7)) - 1;
   const rows = checkFixedItems(homeData.expense, homeData.pending, year, localDate().slice(0, 7));
+  if (homeWhole) {
+    const open = rows.map(r => ({ ...r, months: r.cells.map((c, i) => ['gap', 'soon'].includes(c.state) ? i + 1 : 0).filter(Boolean) })).filter(r => r.months.length);
+    document.getElementById('homeMissing').innerHTML = `
+      <div class="hero-label">${open.length ? `${year}年還沒登的固定支出` : `${year}年的固定支出沒有缺漏 ✓`}</div>
+      ${open.map(r => `<div class="unit-row"><b>${unitShort(r.unit)}　${r.name}</b><small>${r.months.join('、')}月</small></div>`).join('')}
+      <div class="unit-row home-last"><span></span><button class="btn" onclick="showPage('missing')">缺漏檢查</button></div>`;
+    return;
+  }
   const late = rows.reduce((t, r) => t + r.cells.filter((c, i) => c.state === 'gap' && i !== m).length, 0);
   const list = ['STUDIO', 'CASE', 'BENSE'].map(u => {
     const names = rows.filter(r => r.unit === u && ['gap', 'soon'].includes(r.cells[m].state)).map(r => r.name);
@@ -2633,18 +2664,18 @@ function renderHomeRatio(month, year) {
   document.getElementById('homeRatio').innerHTML = `
     <div class="hero-label">${homeMonth.slice(0, 4)}年累計，抽成占 CASE 收入</div>
     <div class="hero-value due-total">${pct(year)}</div>
-    <div class="hero-label">${monthText(homeMonth)}單月 ${pct(month)}（抽成和收入常不在同一個月，單月會忽高忽低）</div>`;
+    ${homeWhole ? '' : `<div class="hero-label">${monthText(homeMonth)}單月 ${pct(month)}（抽成和收入常不在同一個月，單月會忽高忽低）</div>`}`;
   renderHomeBooked();
 }
 
 // ── 抽成系統：另一個後端，要用抽成系統管理版的密碼登入 ──
 const COMMISSION_URL = 'https://script.google.com/macros/s/AKfycbxgDS1mXcoI5_RhkyXzVxd1Q1T0gW3Zs58tWVZPSSupk5GSAY-A6-86sdptq72kcxYZWA/exec';
 const COMMISSION_KEY = 'dancesoul_commission_admin_session'; // 跟抽成系統同一個名稱，同一個分頁切換過去不用再登入
-let commissionTotal = null; // { month, total }
+let commissionTotal = null; // { period, total }
 const sendCommission = body => fetch(COMMISSION_URL, { method: 'POST', body: JSON.stringify(body) }).then(r => r.json());
 
 async function loadHomeCommission() {
-  const ym = homeMonth, el = document.getElementById('homeCommission');
+  const period = homePeriod(), label = homeLabel(), whole = homeWhole, el = document.getElementById('homeCommission');
   if (!el) return;
   commissionTotal = null;
   const commissionSession = sessionStorage.getItem(COMMISSION_KEY);
@@ -2661,9 +2692,9 @@ async function loadHomeCommission() {
     return;
   }
   el.innerHTML = '<div class="loading"><div class="spinner"></div>載入中...</div>';
-  const stale = () => ym !== homeMonth || !el.isConnected;
+  const stale = () => period !== homePeriod() || !el.isConnected;
   try {
-    const res = await sendCommission({ kind: 'read', action: 'signingSheet', params: { month: ym }, session: commissionSession });
+    const res = await sendCommission({ kind: 'read', ...(whole ? { action: 'annualSummary', params: { year: period } } : { action: 'signingSheet', params: { month: period } }), session: commissionSession });
     if (res.code === 'AUTH') {
       sessionStorage.removeItem(COMMISSION_KEY);
       if (!stale()) { el.innerHTML = ''; loadHomeCommission(); }
@@ -2671,13 +2702,13 @@ async function loadHomeCommission() {
     }
     if (stale()) return;
     if (res.error) throw new Error(res.error);
-    const rows = res.data.filter(r => r.total).sort((a, b) => b.total - a.total);
+    const rows = res.data.map(r => ({ dancer: r.dancer, total: whole ? r.gross : r.total })).filter(r => r.total).sort((a, b) => b.total - a.total);
     const total = rows.reduce((t, r) => t + r.total, 0);
-    if (!rows.length) { el.innerHTML = `<div class="hero-label home-gap">抽成系統沒有${monthText(ym)}發款的紀錄</div>`; return; }
-    commissionTotal = { month: ym, total };
+    if (!rows.length) { el.innerHTML = `<div class="hero-label home-gap">抽成系統沒有${label}發款的紀錄</div>`; return; }
+    commissionTotal = { period, total };
     const list = part => barList(part.map(r => [r.dancer, r.total, fmt(r.total)]));
     el.innerHTML = `
-      <div class="hero-label home-gap">${monthText(ym)}發款的舞者抽成（${rows.length} 人，含代扣稅款）</div>
+      <div class="hero-label home-gap">${label}發款的舞者抽成（${rows.length} 人，含代扣稅款）</div>
       <div class="hero-value due-total">${fmt(total)}</div>
       <div class="hero-label" id="homeBooked"></div>
       ${list(rows.slice(0, 10))}
@@ -2691,10 +2722,11 @@ async function loadHomeCommission() {
 // 兩個系統的抽成總額對一下
 function renderHomeBooked() {
   const el = document.getElementById('homeBooked');
-  if (!el || !homeData || commissionTotal?.month !== homeMonth) return;
-  const booked = commissionBooked(homeSummaryOf(homeMonth, homeMonth));
+  if (!el || !homeData || commissionTotal?.period !== homePeriod()) return;
+  const booked = commissionBooked(homePeriodSummary());
   const diff = Math.round(commissionTotal.total - booked);
   el.textContent = diff ? `財務帳登了 ${fmt(booked)}，${diff > 0 ? '少' : '多'} ${fmt(Math.abs(diff))}` : '跟財務帳一致 ✓';
+  if (homePeriod() === '2026') el.textContent += '（抽成系統從 4 月才開始有發款紀錄）';
 }
 
 async function loginCommission(e) {
