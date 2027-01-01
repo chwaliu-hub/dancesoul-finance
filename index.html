@@ -531,7 +531,8 @@
   }
 
   .print-only { display: none; }
-  .req-half { height: 148mm; overflow: hidden; break-inside: avoid; }
+  /* 頂端多留 10mm：印表機把整頁縮小時下半張會往上移，從紙中間裁開才不會切到 logo（用 border 讓 clientHeight 不含這段） */
+  .req-half { height: 148mm; border-top: 10mm solid transparent; box-sizing: border-box; overflow: hidden; break-inside: avoid; }
   .req-half:nth-of-type(even) { break-after: page; }
   .req-half:last-child { break-after: auto; }
   .doc-logo { display: block; width: 200px; margin-bottom: 14px; }
@@ -3736,7 +3737,7 @@ const reqForm = req => `
 async function printReqs(ids) {
   const res = await api({ action: 'getRequisitions', unit: '', status: '' });
   if (!res.success) { toast(res.message, 'err'); return; }
-  const reqs = res.data.filter(r => ids.includes(r.id));
+  const reqs = res.data.filter(r => ids.includes(r.id)).sort((a, b) => a.id.localeCompare(b.id)); // 後端是新的在前，列印照單號順序
   if (reqs.length !== ids.length) { toast('有請款單找不到，請重新整理再印', 'err'); return; }
   const multi = reqs.length > 1;
 
