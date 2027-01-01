@@ -2291,6 +2291,15 @@ function pettyMonth(rows, ym) {
     list: list.map(r => ({ ...r, balance: balance += r.income - r.expense })) };
 }
 
+// 還沒還清的代墊：「歸還」的備註寫著原本代墊那筆的 ID，金額扣掉已歸還的
+function pettyUnpaid(rows) {
+  const returns = rows.filter(r => r.type === '歸還');
+  return rows.filter(r => r.type === '代墊').map(r => {
+    const mine = new RegExp(`${r.id}(?!\\d)`); // 避免 -1 對到 -10
+    return { ...r, unpaid: r.expense - returns.filter(b => mine.test(b.note)).reduce((t, b) => t + b.income, 0) };
+  }).filter(r => r.unpaid > 0);
+}
+
 async function loadPetty() {
   const content = document.getElementById('pettyContent');
   const ym = document.getElementById('pettyMonth').value;
@@ -2299,6 +2308,7 @@ async function loadPetty() {
     if (!content.isConnected) return; // 載入中又換了月份或頁面
     if (!res.success) { content.innerHTML = `<div class="empty">${res.message}</div>`; return; }
     const m = pettyMonth(res.data, ym);
+    const unpaid = pettyUnpaid(res.data); // 不分月份，沒還的都列
     // 日報剩餘只記在每天最後一筆；跟算出來的餘額不同就標出來
     const off = r => r.reported !== '' && r.reported !== r.balance;
     const diffs = m.list.filter(off);
@@ -2308,11 +2318,13 @@ async function loadPetty() {
     content.innerHTML = `
       <div class="summary-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
         <div class="summary-card"><div class="summary-label">前期餘額</div><div class="summary-value">${fmt(m.opening)}</div></div>
-        <div class="summary-card"><div class="summary-label">本月補入</div><div class="summary-value income">${fmt(m.income)}</div></div>
+        <div class="summary-card"><div class="summary-label">本月補入、歸還</div><div class="summary-value income">${fmt(m.income)}</div></div>
         <div class="summary-card"><div class="summary-label">本月支出</div><div class="summary-value expense">${fmt(m.expense)}</div></div>
         <div class="summary-card"><div class="summary-label">餘額</div><div class="summary-value">${fmt(m.closing)}</div></div>
       </div>
       ${diffs.map(r => `<p role="alert" style="color:var(--expense-color);margin-bottom:12px">${r.date} 餘額 ${fmt(r.balance)}，日報寫 ${fmt(r.reported)}，差 ${fmt(r.reported - r.balance)}</p>`).join('')}
+      ${unpaid.length ? `<div style="margin-bottom:16px"><b>代墊還沒歸還：${fmt(unpaid.reduce((t, r) => t + r.unpaid, 0))}</b>
+        ${unpaid.map(r => `<div>${r.date}　${text(r.description)}　${fmt(r.unpaid)}</div>`).join('')}</div>` : ''}
       ${m.list.length ? `<div class="tbl-wrap"><table>
         <thead><tr><th>日期</th><th>類型</th><th>說明</th><th style="text-align:right">收入</th><th style="text-align:right">支出</th><th style="text-align:right">餘額</th><th>備註</th></tr></thead>
         <tbody>${[...m.list].reverse().map(r => `<tr>
