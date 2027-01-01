@@ -1590,7 +1590,7 @@ async function renderCategory() {
     if (!content.isConnected) return; // 載入中又換了年度或單位
     catRecords = records;
     const names = type => [...new Set(records.filter(r => r.type === type).map(r => r.category))];
-    const lists = { income: refundAfterTicket(names('income')), expense: sortExpense(names('expense')) };
+    const lists = { income: sortIncome(names('income')), expense: sortExpense(names('expense')) };
     if (catQuery.category && !lists[catQuery.type].includes(catQuery.category)) Object.assign(catQuery, { type: '', category: '', month: 0 });
     const group = (type, label) => `<optgroup label="${label}">${lists[type].map(c =>
       `<option value="${type}|${escFill(c)}" ${type===catQuery.type&&c===catQuery.category?'selected':''}>${escFill(c)}</option>`).join('')}</optgroup>`;
@@ -1867,6 +1867,10 @@ function refundAfterTicket(cats) {
   });
   return rest;
 }
+// 各單位收入科目順序（使用者指定）；沒列到的照原順序排在後面。整合損益表的收入仍依金額排
+const INCOME_ORDER = ['堂票', '單堂', '退費', '教室租借', '瓶裝水', '商品販售', '夏令營', '夏令營退費'];
+const incomeRank = cat => { const i = INCOME_ORDER.indexOf(cat); return i < 0 ? INCOME_ORDER.length : i; };
+const sortIncome = cats => [...cats].sort((a, b) => incomeRank(a) - incomeRank(b));
 const incomeLabel = cat => REFUNDS[cat] ? `減：${cat}` : cat;
 function adjustSummary(s) {
   if ('dividend' in s) return; // 連按時兩次會拿到同一份資料，只拆一次
@@ -1907,7 +1911,7 @@ async function loadPL() {
     const d = res.data;
     adjustSummary(d);
 
-    const incomeRows = refundAfterTicket(Object.keys(d.incomeByCategory)).map(cat =>
+    const incomeRows = sortIncome(Object.keys(d.incomeByCategory)).map(cat =>
       `<div class="pl-row"><span class="pl-cat">${incomeLabel(cat)}</span><span class="pl-val">${fmt(d.incomeByCategory[cat])}</span></div>`
     ).join('') || '<div class="pl-row" style="color:var(--text3)"><span>無資料</span></div>';
 
@@ -2955,7 +2959,7 @@ async function loadYearly() {
     }).join('');
 
     // 收入各科目列
-    const incCats = refundAfterTicket([...new Set(d.incomeCategories.concat(d.expenseCategories.filter(cat => REFUNDS[cat])))]);
+    const incCats = sortIncome([...new Set(d.incomeCategories.concat(d.expenseCategories.filter(cat => REFUNDS[cat])))]);
     const incRows = incCats.map(cat => {
       const cells = months.map(m => {
         const val = d.months[m].incomeByCategory[cat] || 0;
