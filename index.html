@@ -762,6 +762,7 @@
     <button class="nav-btn" data-page="yearly" onclick="showPage('yearly')">年度報表</button>
     <button class="nav-btn" data-page="trend" onclick="showPage('trend')">趨勢圖</button>
     <button class="nav-btn" data-page="requisition" onclick="showPage('requisition')">請款單</button>
+    <button class="nav-btn" data-page="petty" onclick="showPage('petty')">零用金</button>
     <button class="nav-btn" data-page="all" onclick="showPage('all')">整合損益表</button>
     <button class="nav-btn" data-page="missing" onclick="showPage('missing')">缺漏檢查</button>
     <button class="nav-btn" data-page="settings" onclick="showPage('settings')">設定</button>
@@ -892,7 +893,7 @@ async function startApp() {
   await loadAll();
   if (!session) return;
   // 登入過期後重新登入時，只重新整理純檢視的頁面，避免填到一半的資料消失
-  const viewOnly = ['home', 'ledger', 'category', 'pl', 'yearly', 'trend', 'all', 'missing'].includes(currentPage);
+  const viewOnly = ['home', 'ledger', 'category', 'pl', 'yearly', 'trend', 'petty', 'all', 'missing'].includes(currentPage);
   if (!appStarted || (viewOnly && !document.querySelector('.modal-overlay.show'))) showPage(currentPage);
   appStarted = true;
 }
@@ -1034,7 +1035,7 @@ function localDate(daysAgo = 0) {
 function renderPage() {
   toggleMenu(false);
   document.getElementById('mobileTitle').textContent =
-    document.querySelector('.nav-btn.active').textContent + (['home', 'all', 'missing'].includes(currentPage) ? '' : ` · ${document.querySelector('.unit-tab.active').textContent}`);
+    document.querySelector('.nav-btn.active').textContent + (['home', 'petty', 'all', 'missing'].includes(currentPage) ? '' : ` · ${document.querySelector('.unit-tab.active').textContent}`);
   switch (currentPage) {
     case 'home':        renderHome(); break;
     case 'entry':       renderEntry(); break;
@@ -1044,6 +1045,7 @@ function renderPage() {
     case 'yearly':      renderYearly(); break;
     case 'trend':       renderTrend(); break;
     case 'requisition': renderRequisition(); break;
+    case 'petty':       renderPetty(); break;
     case 'all':         renderAll(); break;
     case 'missing':     renderMissing(); break;
     case 'settings':    renderSettings(); break;
@@ -2250,6 +2252,82 @@ async function loadAll2() {
     `;
   } catch (e) {
     if (!stale()) content.innerHTML = `<div class="empty">載入失敗：${e.message}</div>`;
+  }
+}
+
+// ============================================================
+// PETTY CASH PAGE（櫃檯零用金；每天早上由日報登帳寫入「零用金」分頁，這裡只看不改）
+// ============================================================
+function renderPetty() {
+  const ym = `${currentYear}-${String(currentMonth).padStart(2,'0')}`;
+  document.getElementById('main').innerHTML = `
+    <div class="card">
+      <div class="card-title">教室櫃檯零用金</div>
+      <div class="month-row">
+        <label for="pettyMonth">月份</label>
+        <input type="month" max="9999-12" value="${ym}" id="pettyMonth" onchange="updatePettyMonth(this.value)">
+      </div>
+      <div id="pettyContent"><div class="loading"><div class="spinner"></div>載入中...</div></div>
+    </div>
+  `;
+  return loadPetty();
+}
+
+function updatePettyMonth(val) {
+  if (!val) return;
+  [currentYear, currentMonth] = val.split('-').map(Number);
+  renderPetty();
+}
+
+// 某個月的前期餘額、合計和明細；rows 照試算表順序（舊到新）
+function pettyMonth(rows, ym) {
+  const before = rows.filter(r => r.date.substring(0, 7) < ym);
+  const list = rows.filter(r => r.date.substring(0, 7) === ym);
+  const total = (arr, key) => arr.reduce((t, r) => t + r[key], 0);
+  const opening = total(before, 'income') - total(before, 'expense');
+  const income = total(list, 'income'), expense = total(list, 'expense');
+  let balance = opening;
+  return { opening, income, expense, closing: opening + income - expense,
+    list: list.map(r => ({ ...r, balance: balance += r.income - r.expense })) };
+}
+
+async function loadPetty() {
+  const content = document.getElementById('pettyContent');
+  const ym = document.getElementById('pettyMonth').value;
+  try {
+    const res = await api({ action: 'getPettyCash' });
+    if (!content.isConnected) return; // 載入中又換了月份或頁面
+    if (!res.success) { content.innerHTML = `<div class="empty">${res.message}</div>`; return; }
+    const m = pettyMonth(res.data, ym);
+    // 日報剩餘只記在每天最後一筆；跟算出來的餘額不同就標出來
+    const off = r => r.reported !== '' && r.reported !== r.balance;
+    const diffs = m.list.filter(off);
+    const text = v => String(v).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+    const num = 'text-align:right;font-family:var(--mono)';
+
+    content.innerHTML = `
+      <div class="summary-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
+        <div class="summary-card"><div class="summary-label">前期餘額</div><div class="summary-value">${fmt(m.opening)}</div></div>
+        <div class="summary-card"><div class="summary-label">本月補入</div><div class="summary-value income">${fmt(m.income)}</div></div>
+        <div class="summary-card"><div class="summary-label">本月支出</div><div class="summary-value expense">${fmt(m.expense)}</div></div>
+        <div class="summary-card"><div class="summary-label">餘額</div><div class="summary-value">${fmt(m.closing)}</div></div>
+      </div>
+      ${diffs.map(r => `<p role="alert" style="color:var(--expense-color);margin-bottom:12px">${r.date} 餘額 ${fmt(r.balance)}，日報寫 ${fmt(r.reported)}，差 ${fmt(r.reported - r.balance)}</p>`).join('')}
+      ${m.list.length ? `<div class="tbl-wrap"><table>
+        <thead><tr><th>日期</th><th>類型</th><th>說明</th><th style="text-align:right">收入</th><th style="text-align:right">支出</th><th style="text-align:right">餘額</th><th>備註</th></tr></thead>
+        <tbody>${[...m.list].reverse().map(r => `<tr>
+          <td style="font-family:var(--mono);white-space:nowrap">${r.date}</td>
+          <td><span class="tag">${text(r.type)}</span></td>
+          <td>${text(r.description)}</td>
+          <td class="amount-income" style="${num}">${r.income ? fmt(r.income) : ''}</td>
+          <td class="amount-expense" style="${num}">${r.expense ? fmt(r.expense) : ''}</td>
+          <td style="${num}${off(r) ? ';color:var(--expense-color)' : ''}">${fmt(r.balance)}</td>
+          <td style="color:var(--text2)">${text(r.note)}</td>
+        </tr>`).join('')}</tbody>
+      </table></div>` : '<div class="empty">這個月份沒有零用金紀錄</div>'}
+    `;
+  } catch (e) {
+    content.innerHTML = `<div class="empty">載入失敗：${e.message}</div>`;
   }
 }
 
