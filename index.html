@@ -938,7 +938,7 @@ async function loadCategories() {
   const res = await api({ action: 'getCategories' });
   if (res.success) {
     categories = res.data;
-    Object.values(categories).forEach(c => { if (c.expense) c.expense = sortExpense(c.expense); });
+    Object.entries(categories).forEach(([unit, c]) => { if (c.expense) c.expense = sortExpense(c.expense, unit); });
   }
 }
 
@@ -1590,7 +1590,7 @@ async function renderCategory() {
     if (!content.isConnected) return; // 載入中又換了年度或單位
     catRecords = records;
     const names = type => [...new Set(records.filter(r => r.type === type).map(r => r.category))];
-    const lists = { income: sortIncome(names('income')), expense: sortExpense(names('expense')) };
+    const lists = { income: sortIncome(names('income')), expense: sortExpense(names('expense'), unit) };
     if (catQuery.category && !lists[catQuery.type].includes(catQuery.category)) Object.assign(catQuery, { type: '', category: '', month: 0 });
     const group = (type, label) => `<optgroup label="${label}">${lists[type].map(c =>
       `<option value="${type}|${escFill(c)}" ${type===catQuery.type&&c===catQuery.category?'selected':''}>${escFill(c)}</option>`).join('')}</optgroup>`;
@@ -1850,7 +1850,11 @@ const EXPENSE_ORDER = [
   '其他', '其他支出', '罰鍰', '營所稅', '退費', '夏令營退費', '零用金', '備用金提撥', '股東分紅'
 ];
 const expenseRank = cat => { const i = EXPENSE_ORDER.indexOf(cat); return i < 0 ? EXPENSE_ORDER.indexOf('其他') - 0.5 : i; };
-const sortExpense = cats => [...cats].sort((a, b) => expenseRank(a) - expenseRank(b));
+const UNIT_FIRST = { CASE: ['租金', '薪資'] }; // 個別單位要排最前面的支出科目（使用者指定）
+const sortExpense = (cats, unit) => {
+  const first = (UNIT_FIRST[unit] || []).filter(c => cats.includes(c));
+  return [...first, ...cats.filter(c => !first.includes(c)).sort((a, b) => expenseRank(a) - expenseRank(b))];
+};
 // 整合損益表：主要科目固定排最前面，其餘照上面的科目順序
 const MAIN_EXPENSES = ['舞者抽成', '租借教室', '經紀抽成', '薪資', '租金', '課費支出', '課程拍攝', '勞健保勞退', '營業稅'];
 const sortMainFirst = cats => [...MAIN_EXPENSES.filter(c => cats.includes(c)), ...sortExpense(cats.filter(c => !MAIN_EXPENSES.includes(c)))];
@@ -1915,7 +1919,7 @@ async function loadPL() {
       `<div class="pl-row"><span class="pl-cat">${incomeLabel(cat)}</span><span class="pl-val">${fmt(d.incomeByCategory[cat])}</span></div>`
     ).join('') || '<div class="pl-row" style="color:var(--text3)"><span>無資料</span></div>';
 
-    const expenseRows = sortExpense(Object.keys(d.expenseByCategory)).map(cat =>
+    const expenseRows = sortExpense(Object.keys(d.expenseByCategory), currentUnit).map(cat =>
       `<div class="pl-row"><span class="pl-cat">${cat}</span><span class="pl-val">${fmt(d.expenseByCategory[cat])}</span></div>`
     ).join('') || '<div class="pl-row" style="color:var(--text3)"><span>無資料</span></div>';
 
@@ -2950,7 +2954,7 @@ async function loadYearly() {
     }).join('');
 
     // 支出各科目列
-    const expRows = sortExpense(d.expenseCategories.filter(cat => cat !== DIVIDEND && !REFUNDS[cat])).map(cat => {
+    const expRows = sortExpense(d.expenseCategories.filter(cat => cat !== DIVIDEND && !REFUNDS[cat]), currentUnit).map(cat => {
       const cells = months.map(m => {
         const val = d.months[m].expenseByCategory[cat] || 0;
         return `<td style="text-align:right;padding:6px 10px;font-family:var(--mono);font-size:17px;color:${val?'var(--text)':'var(--text3)'};border-right:1px solid var(--border)">${val?fmt(val):'—'}</td>`;
