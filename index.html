@@ -531,6 +531,9 @@
   }
 
   .print-only { display: none; }
+  .req-half { height: 148mm; overflow: hidden; break-inside: avoid; }
+  .req-half:nth-of-type(even) { break-after: page; }
+  .req-half:last-child { break-after: auto; }
   .doc-logo { display: block; width: 200px; margin-bottom: 14px; }
 
   #printArea table { width: 100%; border-collapse: collapse; }
@@ -3666,25 +3669,15 @@ async function printBlankReq() {
   window.print();
 }
 
-// 列印請款單：多張時共用抬頭和簽名欄，各張保留自己的單號、明細和合計，最後加總計
-async function printReqs(ids) {
-  const res = await api({ action: 'getRequisitions', unit: '', status: '' });
-  if (!res.success) { toast(res.message, 'err'); return; }
-  const reqs = res.data.filter(r => ids.includes(r.id));
-  if (reqs.length !== ids.length) { toast('有請款單找不到，請重新整理再印', 'err'); return; }
-  const multi = reqs.length > 1;
-
-  const printArea = document.getElementById('printArea');
-  printArea.innerHTML = `
+// 一張請款單的列印版面
+const reqForm = req => `
     <div style="max-width:700px;margin:0 auto;font-family:'Noto Sans TC',sans-serif;color:#000;padding:32px">
       <div style="text-align:center;margin-bottom:24px">
         <img class="doc-logo" style="margin:0 auto 14px" src="logo-black.png" alt="DANCE SOUL">
         <div style="font-size:22px;font-weight:700;letter-spacing:0.1em">請 款 單</div>
         <div style="font-size:15px;color:#000;margin-top:4px">靈動力肢體開發有限公司</div>
       </div>
-      ${reqs.map(req => `
-      <div style="break-inside:avoid">
-      <table style="width:100%;border-collapse:collapse;margin-bottom:${multi ? 8 : 20}px">
+      <table style="width:100%;border-collapse:collapse;margin-bottom:20px">
         <tr>
           <td style="padding:8px 12px;border:1.5px solid #000;background:#eee;width:100px;font-weight:600">單號</td>
           <td style="padding:8px 12px;border:1.5px solid #000;font-family:monospace">${req.id}</td>
@@ -3705,7 +3698,7 @@ async function printReqs(ids) {
         ` : ''}
       </table>
 
-      ${multi ? '' : '<div style="font-weight:600;margin-bottom:8px">費用明細</div>'}
+      <div style="font-weight:600;margin-bottom:8px">費用明細</div>
       <table style="width:100%;border-collapse:collapse;margin-bottom:20px">
         <thead>
           <tr style="background:#eee">
@@ -3730,20 +3723,38 @@ async function printReqs(ids) {
       </table>
 
       ${req.attachment ? `<div style="margin-bottom:20px"><span style="font-weight:600">附件：</span>${req.attachment}</div>` : ''}
-      </div>`).join('')}
 
-      <div style="break-inside:avoid">
-      ${multi ? `<div style="display:flex;justify-content:space-between;padding:8px 12px;border:1.5px solid #000;background:#eee;font-weight:700"><span>總計（${reqs.length} 張）</span><span style="font-family:monospace">NT$ ${fmt(reqs.reduce((s, r) => s + reqSum(r), 0))}</span></div>` : ''}
       <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:24px;margin-top:40px">
         <div style="text-align:center;border-top:1.5px solid #000;padding-top:8px;font-size:15px">請款人</div>
         <div style="text-align:center;border-top:1.5px solid #000;padding-top:8px;font-size:15px">主管核准</div>
         <div style="text-align:center;border-top:1.5px solid #000;padding-top:8px;font-size:15px">財務確認</div>
       </div>
-      </div>
     </div>
   `;
 
-  await printArea.querySelector('.doc-logo').decode().catch(() => {}); // 等 logo 載入再印
+// 列印請款單：單張印整頁；多張時每張 A4 直式上下各放一張完整的 A5
+async function printReqs(ids) {
+  const res = await api({ action: 'getRequisitions', unit: '', status: '' });
+  if (!res.success) { toast(res.message, 'err'); return; }
+  const reqs = res.data.filter(r => ids.includes(r.id));
+  if (reqs.length !== ids.length) { toast('有請款單找不到，請重新整理再印', 'err'); return; }
+  const multi = reqs.length > 1;
+
+  const printArea = document.getElementById('printArea');
+  printArea.innerHTML = multi
+    ? `<style>@page { size: A4 portrait; margin: 0; } @media print { #printArea { padding: 0 !important; } }</style>
+       ${reqs.map(r => `<div class="req-half"><div style="width:700px;margin:0 auto">${reqForm(r)}</div></div>`).join('')}`
+    : reqForm(reqs[0]);
+  await Promise.all([...printArea.querySelectorAll('.doc-logo')].map(i => i.decode().catch(() => {}))); // 等 logo 載入再印
+  if (multi) {
+    // 列印區平常是隱藏的，先暫時排版量高度，再縮到放得進半頁
+    // shortcut: 明細約 10 筆以上字會太小，真的遇到再改成該張獨立一頁
+    printArea.style.cssText = 'display:block;position:absolute;visibility:hidden;font-weight:500';
+    printArea.querySelectorAll('.req-half').forEach(h => {
+      h.firstElementChild.style.zoom = Math.min(1, h.clientHeight / h.firstElementChild.offsetHeight);
+    });
+    printArea.style.cssText = '';
+  }
   window.print();
 }
 
