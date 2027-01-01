@@ -3099,6 +3099,7 @@ async function renderRequisition() {
         <div id="reqFixed"></div>
         <div class="req-batch" id="reqBatch" hidden>
           <span id="reqBatchText"></span>
+          <button class="btn" onclick="printReqs(selectedReqs().map(r => r.id))">合併列印</button>
           <button class="btn btn-primary" onclick="openBatchApprove()">一次核准付款</button>
         </div>
         <div id="reqContent"><div class="loading"><div class="spinner"></div>載入中...</div></div>
@@ -3393,7 +3394,7 @@ async function loadRequisitions(status) {
                 <td style="text-align:right;font-family:var(--mono);color:var(--expense-color);font-weight:700">${fmt(total)}</td>
                 <td><span style="font-size:17px;color:${statusColor};font-weight:500">${r.status}</span>${r.payDate ? `<div class="req-sub">${r.payDate}</div>` : ''}</td>
                 <td><div class="req-actions">
-                  <button class="btn btn-sm" onclick="printReq('${r.id}')">列印</button>
+                  <button class="btn btn-sm" onclick="printReqs(['${r.id}'])">列印</button>
                   <button class="btn btn-sm" onclick="copyReq('${r.id}')">複製</button>
                   ${r.status==='待核准'?`
                     <button class="btn btn-sm" onclick='openEditReq(${JSON.stringify(r).replace(/'/g,"&#39;")})'>編輯</button>
@@ -3665,16 +3666,13 @@ async function printBlankReq() {
   window.print();
 }
 
-// 列印請款單
-async function printReq(id) {
+// 列印請款單：多張時共用抬頭和簽名欄，各張保留自己的單號、明細和合計，最後加總計
+async function printReqs(ids) {
   const res = await api({ action: 'getRequisitions', unit: '', status: '' });
-  if (!res.success) return;
-  const req = res.data.find(r => r.id === id);
-  if (!req) return;
-
-  const total = (req.items||[]).reduce((s,i)=>s+Number(i.amount),0);
-  const unitName = UNIT_NAMES[req.unit] || req.unit;
-  const statusLabel = req.status === '已付款' ? `已付款（${req.payDate}）` : req.status;
+  if (!res.success) { toast(res.message, 'err'); return; }
+  const reqs = res.data.filter(r => ids.includes(r.id));
+  if (reqs.length !== ids.length) { toast('有請款單找不到，請重新整理再印', 'err'); return; }
+  const multi = reqs.length > 1;
 
   const printArea = document.getElementById('printArea');
   printArea.innerHTML = `
@@ -3684,7 +3682,9 @@ async function printReq(id) {
         <div style="font-size:22px;font-weight:700;letter-spacing:0.1em">請 款 單</div>
         <div style="font-size:15px;color:#000;margin-top:4px">靈動力肢體開發有限公司</div>
       </div>
-      <table style="width:100%;border-collapse:collapse;margin-bottom:20px">
+      ${reqs.map(req => `
+      <div style="break-inside:avoid">
+      <table style="width:100%;border-collapse:collapse;margin-bottom:${multi ? 8 : 20}px">
         <tr>
           <td style="padding:8px 12px;border:1.5px solid #000;background:#eee;width:100px;font-weight:600">單號</td>
           <td style="padding:8px 12px;border:1.5px solid #000;font-family:monospace">${req.id}</td>
@@ -3693,7 +3693,7 @@ async function printReq(id) {
         </tr>
         <tr>
           <td style="padding:8px 12px;border:1.5px solid #000;background:#eee;font-weight:600">所屬單位</td>
-          <td style="padding:8px 12px;border:1.5px solid #000">${unitName}</td>
+          <td style="padding:8px 12px;border:1.5px solid #000">${UNIT_NAMES[req.unit] || req.unit}</td>
           <td style="padding:8px 12px;border:1.5px solid #000;background:#eee;font-weight:600">請款人</td>
           <td style="padding:8px 12px;border:1.5px solid #000">${req.applicant}</td>
         </tr>
@@ -3705,7 +3705,7 @@ async function printReq(id) {
         ` : ''}
       </table>
 
-      <div style="font-weight:600;margin-bottom:8px">費用明細</div>
+      ${multi ? '' : '<div style="font-weight:600;margin-bottom:8px">費用明細</div>'}
       <table style="width:100%;border-collapse:collapse;margin-bottom:20px">
         <thead>
           <tr style="background:#eee">
@@ -3724,17 +3724,21 @@ async function printReq(id) {
           `).join('')}
           <tr style="background:#eee;font-weight:700">
             <td colspan="2" style="padding:8px 12px;border:1.5px solid #000;text-align:right">合計</td>
-            <td style="padding:8px 12px;border:1.5px solid #000;text-align:right;font-family:monospace">NT$ ${fmt(total)}</td>
+            <td style="padding:8px 12px;border:1.5px solid #000;text-align:right;font-family:monospace">NT$ ${fmt(reqSum(req))}</td>
           </tr>
         </tbody>
       </table>
 
       ${req.attachment ? `<div style="margin-bottom:20px"><span style="font-weight:600">附件：</span>${req.attachment}</div>` : ''}
+      </div>`).join('')}
 
+      <div style="break-inside:avoid">
+      ${multi ? `<div style="display:flex;justify-content:space-between;padding:8px 12px;border:1.5px solid #000;background:#eee;font-weight:700"><span>總計（${reqs.length} 張）</span><span style="font-family:monospace">NT$ ${fmt(reqs.reduce((s, r) => s + reqSum(r), 0))}</span></div>` : ''}
       <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:24px;margin-top:40px">
         <div style="text-align:center;border-top:1.5px solid #000;padding-top:8px;font-size:15px">請款人</div>
         <div style="text-align:center;border-top:1.5px solid #000;padding-top:8px;font-size:15px">主管核准</div>
         <div style="text-align:center;border-top:1.5px solid #000;padding-top:8px;font-size:15px">財務確認</div>
+      </div>
       </div>
     </div>
   `;
