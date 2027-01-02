@@ -1513,11 +1513,7 @@ function reportRows(content) {
     const number = text.replace(/,/g, '');
     return /^[+-]?\d+$/.test(number) ? String(Number(number)) : text;
   };
-  if (content.querySelector('table')) return [...content.querySelectorAll('tr')].flatMap(tr => {
-    const cells = [...tr.cells];
-    const stacked = cells.some(c => c.querySelectorAll('div').length === 3); // 年度報表最後一列：一格裡有收入、支出、淨損益
-    return stacked ? ['收入合計', '支出合計', '淨損益'].map((label, i) => [label, ...cells.slice(1).map(c => value(c.querySelectorAll('div')[i]))]) : [cells.map(value)];
-  });
+  if (content.querySelector('table')) return [...content.querySelectorAll('tr')].map(tr => [...tr.cells].map(value));
   return [...content.querySelectorAll('.pl-section-title, .pl-row, .pl-total, .pl-net-bar')].map(el => el.children.length ? [...el.children].map(value) : [value(el).replace(/ /g, '')]);
 }
 
@@ -1932,12 +1928,12 @@ async function loadPL() {
         <div>
           <div class="pl-section-title income">收 入</div>
           ${incomeRows}
-          <div class="pl-total income"><span>合計</span><span class="pl-val">${fmt(d.totalIncome)}</span></div>
+          <div class="pl-total income"><span>收入小計</span><span class="pl-val">${fmt(d.totalIncome)}</span></div>
         </div>
         <div>
           <div class="pl-section-title expense">支 出</div>
           ${expenseRows}
-          <div class="pl-total expense"><span>合計</span><span class="pl-val">${fmt(d.totalExpense)}</span></div>
+          <div class="pl-total expense"><span>支出小計</span><span class="pl-val">${fmt(d.totalExpense)}</span></div>
         </div>
       </div>
       <div class="pl-net-bar">
@@ -2240,10 +2236,10 @@ async function loadAll2() {
         <tbody>
           <tr class="sec income"><td colspan="5">收入</td></tr>
           ${catRows('incomeByCategory')}
-          ${row('sum', '收入合計', total('totalIncome'), fmt)}
+          ${row('sum', '收入小計', total('totalIncome'), fmt)}
           <tr class="sec expense"><td colspan="5">支出</td></tr>
           ${catRows('expenseByCategory')}
-          ${row('sum', '支出合計', total('totalExpense'), fmt)}
+          ${row('sum', '支出小計', total('totalExpense'), fmt)}
           ${row('net', '淨損益', total('netProfit'), signed)}
           ${row('', '股東分紅', ['', '', '', d.dividend], plain)}
           ${row('net', '分紅後剩餘', ['', '', '', d.grandNet - d.dividend], signed)}
@@ -3033,15 +3029,10 @@ async function loadYearly() {
     const yearSum = pick => months.reduce((t, m) => t + (pick(d.months[m]) || 0), 0);
     const yearTotal = { totalIncome: yearSum(s => s.totalIncome), totalExpense: yearSum(s => s.totalExpense), netProfit: yearSum(s => s.netProfit) };
     const totalCell = val => `<td style="text-align:right;padding:6px 10px;font-family:var(--mono);font-size:17px;font-weight:700;color:var(--${val?'text':'text3'});background:var(--surface2)">${val?fmt(val):'—'}</td>`;
-    const summaryRow = [...months.map(m => d.months[m]), yearTotal].map(s => {
-      const netClass = s.netProfit >= 0 ? 'income' : 'expense';
-      return `
-        <td style="text-align:right;padding:8px 10px;border-right:1px solid var(--border)">
-          <div style="font-family:var(--mono);font-size:18px;color:var(--income-color)">${fmt(s.totalIncome)}</div>
-          <div style="font-family:var(--mono);font-size:18px;color:var(--expense-color)">${fmt(s.totalExpense)}</div>
-          <div style="font-family:var(--mono);font-size:17px;font-weight:700;color:var(--${netClass}-color);margin-top:2px;border-top:1px solid var(--border);padding-top:2px">${s.netProfit>=0?'+':''}${fmt(s.netProfit)}</div>
-        </td>`;
-    }).join('');
+    const sumRow = (label, key, color, show = fmt) => `<tr style="background:var(--surface2);border-top:2px solid var(--border)">
+              <td style="padding:8px 12px;font-size:17px;font-weight:700;border-right:1px solid var(--border);white-space:nowrap">${label}</td>
+              ${[...months.map(m => d.months[m]), yearTotal].map(s => `<td style="text-align:right;padding:8px 10px;font-family:var(--mono);font-size:17px;font-weight:700;color:var(--${color(s[key])}-color);border-right:1px solid var(--border)">${show(s[key])}</td>`).join('')}
+            </tr>`;
 
     // 支出各科目列
     const expRows = sortExpense(d.expenseCategories.filter(cat => cat !== DIVIDEND && !REFUNDS[cat]), currentUnit).map(cat => {
@@ -3077,15 +3068,14 @@ async function loadYearly() {
               ${'<td style="border-right:1px solid var(--border)"></td>'.repeat(13)}
             </tr>
             ${incRows}
+            ${sumRow('收入小計', 'totalIncome', () => 'income')}
             <tr style="border-bottom:2px solid var(--text)">
               <td style="padding:8px 12px;font-size:20px;color:var(--text);font-weight:700;font-family:var(--mono);border-right:1px solid var(--border)">支出</td>
               ${'<td style="border-right:1px solid var(--border)"></td>'.repeat(13)}
             </tr>
             ${expRows}
-            <tr style="background:var(--surface2);border-top:2px solid var(--border)">
-              <td style="padding:8px 12px;font-size:17px;font-weight:700;border-right:1px solid var(--border)">月淨損益</td>
-              ${summaryRow}
-            </tr>
+            ${sumRow('支出小計', 'totalExpense', () => 'expense')}
+            ${sumRow('淨損益', 'netProfit', v => v >= 0 ? 'income' : 'expense', v => (v >= 0 ? '+' : '') + fmt(v))}
           </tbody>
         </table>
       </div>
